@@ -10,6 +10,7 @@
 #include "pad.h"
 #include <orbis/CommonDialog.h>
 #include <orbis/Sysmodule.h>
+#include <orbis/libkernel.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -67,7 +68,7 @@ static int open_dialog(const char *url, int mode, int user_id)
 int web_open_in_browser_app(const char *url)
 {
     int rc = launch_web_browser(url, NULL);
-    log_line("Browser app %s: 0x%08x", url, (unsigned)rc);
+    log_line("Browser app launch: 0x%08x", (unsigned)rc);
     return rc;
 }
 
@@ -77,23 +78,31 @@ WebResult web_open(const char *url, bool full_screen, int user_id)
     log_line("web dialog module: 0x%08x", (unsigned)rc);
     rc = sceWebBrowserDialogInitialize();
     log_line("web dialog init: 0x%08x", (unsigned)rc);
-    rc = open_dialog(url, full_screen ? 2 : 1, user_id);
+    if (rc != 0) {
+        log_line("web dialog init failed; trying Browser app");
+        return web_open_in_browser_app(url) == 0 ? WEB_HANDED_TO_BROWSER : WEB_FAILED;
+    }
+    int active_mode = full_screen ? 2 : 1;
+    rc = open_dialog(url, active_mode, user_id);
     if (rc != 0 && full_screen) {
         log_line("full-screen web view: 0x%08x, trying the layout with a bar", (unsigned)rc);
-        rc = open_dialog(url, 1, user_id);
+        active_mode = 1;
+        rc = open_dialog(url, active_mode, user_id);
     }
     if (rc != 0) {
         log_line("web view: 0x%08x, using the Browser app", (unsigned)rc);
         sceWebBrowserDialogTerminate();
         return web_open_in_browser_app(url) == 0 ? WEB_HANDED_TO_BROWSER : WEB_FAILED;
     }
-    log_line("web view open (%s): %s", full_screen ? "full screen" : "with bar", url);
+    log_line("web view open (mode %d)", active_mode);
 
     /* Escape hatch for the full-screen view, which has no close button:
      * hold L3 + R3 (both sticks pressed). Whether the pad reaches this app
      * while the dialog has focus is not yet confirmed on a console; the PS
      * button always works. */
-    int status, held_frames = 0;
+    int status;
+    uint64_t held_since = 0;
+    bool close_requested = false;
     bool pad_seen = false;
     while ((status = sceWebBrowserDialogUpdateStatus()) == ORBIS_COMMON_DIALOG_STATUS_RUNNING ||
            status == ORBIS_COMMON_DIALOG_STATUS_INITIALIZED) {
@@ -103,12 +112,15 @@ WebResult web_open(const char *url, bool full_screen, int user_id)
             log_line("pad input reaches the app while the web view is open");
         }
         if ((held & (PAD_L3 | PAD_R3)) == (PAD_L3 | PAD_R3)) {
-            if (++held_frames == 30) {
-                log_line("L3+R3 held: closing the web view");
-                sceWebBrowserDialogClose();
+            uint64_t now = sceKernelGetProcessTime();
+            if (!held_since) held_since = now;
+            if (!close_requested && now - held_since >= 480000) {
+                close_requested = true;
+                int close_rc = sceWebBrowserDialogClose();
+                log_line("L3+R3 close: 0x%08x", (unsigned)close_rc);
             }
         } else {
-            held_frames = 0;
+            held_since = 0;
         }
         usleep(16000);
     }

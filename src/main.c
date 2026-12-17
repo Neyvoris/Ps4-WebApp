@@ -123,7 +123,7 @@ static void keep_visible(void)
 static void open_site(int index)
 {
     const Site *s = &sites.items[index];
-    log_line("open %s (%s)", s->name, s->url);
+    log_line("opening site");
     /* Give the web engine the display memory and GPU time while it runs. */
     screen_close();
     WebResult r = web_open(s->url, !s->browser_bar, user_id);
