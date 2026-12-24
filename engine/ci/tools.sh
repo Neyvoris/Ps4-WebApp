@@ -40,6 +40,7 @@ ln -sfn "$HOME/OrbisWeb" "$HOME/wisp"
         "$(sed -n 's/^ps4-kit commit the patch applies to: //p' "$HOME/wisp/patches/ps4-kit/BASE")" "$HOME/ps4-kit"
     git -C "$HOME/ps4-kit" apply "$HOME/wisp/patches/ps4-kit/ps4-kit-wisp.patch"
 }
+chmod +x "$HOME"/ps4-kit/{toolchain,toolchain/bin,scripts,gpu}/* "$HOME"/OrbisWeb/scripts/*.sh 2>/dev/null || true
 end
 
 say "OpenOrbis (PacBrew's packages)"
