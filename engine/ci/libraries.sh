@@ -20,7 +20,9 @@ step() {  # step <name> <function>: once; its log's end when it fails
     ( set -euo pipefail; "$2" ) > "$PSB/logs/$1.log" 2>&1
     local rc=$?
     set -e
-    if [ $rc -ne 0 ]; then echo "!! $1 failed"; tail -60 "$PSB/logs/$1.log"; exit 1; fi
+    if [ $rc -ne 0 ]; then echo "!! $1 failed"
+        grep -E -A6 "error:|Error |\*\*\*" "$PSB/logs/$1.log" | cut -c1-300 | head -60
+        echo "-- the end of its log"; tail -25 "$PSB/logs/$1.log" | cut -c1-400; exit 1; fi
     touch "$DONE/$1"
 }
 unpack() {  # unpack <file>: a new folder in $PSB/src with what the archive's one folder holds
@@ -51,11 +53,16 @@ png() {
 }
 ssl() {  # (aria2 and glib-networking use it; the legacy provider built in, no programs and no modules)
     unpack openssl-3.5.0.tar.gz
+    # the C library is musl: strerror_r is POSIX's, whatever _GNU_SOURCE says
+    sed -i -e 's/^#elif defined(_GNU_SOURCE)$/#elif defined(_GNU_SOURCE) \&\& !defined(__PS4__)/' \
+        -e 's/^#elif (defined(_POSIX_C_SOURCE) \&\& _POSIX_C_SOURCE >= 200112L) || \\$/#elif defined(__PS4__) || (defined(_POSIX_C_SOURCE) \&\& _POSIX_C_SOURCE >= 200112L) || \\/' \
+        crypto/o_str.c
+    grep -c __PS4__ crypto/o_str.c
     env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
         ./Configure BSD-x86_64 no-shared no-module no-dso no-tests no-docs no-apps no-async no-quic enable-legacy \
         --prefix="$PS4_SYSROOT" --libdir=lib --openssldir=/app0/wisp/ssl \
         CC="$PS4_CC" AR="$PS4_AR" RANLIB="$PS4_RANLIB" $CFLAGS_KIT
-    make -j"$JOBS" build_libs
+    make -k -j"$JOBS" build_libs
     make install_dev
 }
 headers() {  # Khronos' headers from Mesa's tree, as build-deps.sh takes them
