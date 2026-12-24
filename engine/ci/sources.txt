@@ -1,0 +1,30 @@
+# The sources of the libraries: file|address|SHA-256 (- : not pinned yet, the build prints it).
+# (scripts/build-media.sh, build-aria2.sh and build-archive.sh of OrbisWeb fetch and check their own.)
+zlib-1.3.1.tar.gz|https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz|-
+libpng-1.6.50.tar.xz|https://downloads.sourceforge.net/project/libpng/libpng16/1.6.50/libpng-1.6.50.tar.xz|-
+openssl-3.5.0.tar.gz|https://github.com/openssl/openssl/releases/download/openssl-3.5.0/openssl-3.5.0.tar.gz|344d0a79f1a9b08029b0744e2cc401a43f9c90acd1044d09a530b4885a8e9fc0
+brotli-1.1.0.tar.gz|https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz|-
+expat-2.7.1.tar.xz|https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz|-
+libffi-3.4.8.tar.gz|https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz|-
+pcre2-10.45.tar.bz2|https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/pcre2-10.45.tar.bz2|-
+glib-2.86.5.tar.xz|https://download.gnome.org/sources/glib/2.86/glib-2.86.5.tar.xz|-
+libpsl-0.21.5.tar.gz|https://github.com/rockdaboot/libpsl/releases/download/0.21.5/libpsl-0.21.5.tar.gz|-
+nghttp2-1.65.0.tar.xz|https://github.com/nghttp2/nghttp2/releases/download/v1.65.0/nghttp2-1.65.0.tar.xz|-
+sqlite-autoconf-3500100.tar.gz|https://sqlite.org/2025/sqlite-autoconf-3500100.tar.gz|-
+libsoup-3.6.6.tar.xz|https://download.gnome.org/sources/libsoup/3.6/libsoup-3.6.6.tar.xz|-
+glib-networking-2.80.1.tar.xz|https://download.gnome.org/sources/glib-networking/2.80/glib-networking-2.80.1.tar.xz|-
+libxml2-2.14.4.tar.xz|https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.4.tar.xz|-
+libtasn1-4.21.0.tar.gz|https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz|-
+libgpg-error-1.61.tar.bz2|https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.61.tar.bz2|-
+libgcrypt-1.12.4.tar.bz2|https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.4.tar.bz2|-
+freetype-2.13.3.tar.xz|https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz|-
+icu4c-77_1-src.tgz|https://github.com/unicode-org/icu/releases/download/release-77-1/icu4c-77_1-src.tgz|-
+harfbuzz-11.2.1.tar.xz|https://github.com/harfbuzz/harfbuzz/releases/download/11.2.1/harfbuzz-11.2.1.tar.xz|-
+fontconfig-2.16.0.tar.xz|https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.16.0.tar.xz|-
+libjpeg-turbo-3.1.0.tar.gz|https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0.tar.gz|-
+libwebp-1.5.0.tar.gz|https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz|-
+xkbcommon-1.10.0.tar.gz|https://github.com/xkbcommon/libxkbcommon/archive/refs/tags/xkbcommon-1.10.0.tar.gz|-
+libepoxy-1.5.10.tar.gz|https://github.com/anholt/libepoxy/archive/refs/tags/1.5.10.tar.gz|-
+mesa-include-26.0.8.tar.gz|https://gitlab.freedesktop.org/mesa/mesa/-/archive/mesa-26.0.8/mesa-mesa-26.0.8.tar.gz?path=include|-
+wpewebkit-2.54.2.tar.xz|https://wpewebkit.org/releases/wpewebkit-2.54.2.tar.xz|-
+OrbisWeb-v01.10.pkg|https://github.com/iHaiDeeZ/OrbisWeb/releases/download/v1.10/OrbisWeb-v01.10.pkg|43c5e90a4126cc5252e5ac7688aabe5ee9f7a3a64f028f541a49c3e63c029a76

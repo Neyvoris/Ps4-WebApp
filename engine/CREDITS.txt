@@ -1,0 +1,12 @@
+PS4 WebApp's engine is OrbisWeb (https://github.com/iHaiDeeZ/OrbisWeb) by iHaiDeeZ, version 1.10,
+GNU General Public License, version 2 or later: WPE WebKit 2.54.2 with JavaScriptCore's JIT, drawing on
+the PS4's GPU through Mesa (Zink on RADV), with GStreamer and FFmpeg for sound and video.
+
+wisp-web.bin, wisp-web-gpu.bin, wisp-net.bin and the data under /app0/wisp and /app0/fonts are that
+release's, unchanged. eboot.bin (the browser's own screens) is built from the same sources with PS4
+WebApp's patches: https://github.com/Neyvoris/Ps4-WebApp, folder engine/.
+
+The libraries keep their own licenses: WebKit (LGPL 2.1 and BSD), Mesa (MIT), Dawn (Apache 2.0),
+GStreamer and GLib (LGPL 2.1), FFmpeg (LGPL 2.1), aria2 (GPL 2 with the OpenSSL exception), libarchive
+(BSD), OpenSSL (Apache 2.0), ICU (Unicode License), the fonts (SIL Open Font License 1.1), and the others
+OrbisWeb's README names. The PS4 runtime is ps4-kit (MIT) on the OpenOrbis toolchain.
