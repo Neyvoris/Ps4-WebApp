@@ -76,6 +76,9 @@ icuhost() {  # ICU's own tools for the build machine: a cross build of ICU needs
     local h="$HOME/pschrome-build"
     rm -rf "$h"; mkdir -p "$h/src" "$h/build/icu-host"
     tar xf "$PSB/src/icu4c-77_1-src.tgz" -C "$h/src"
+    # its data's file list is written into a folder that a parallel make may not have made yet
+    sed -i 's|^\$(PKGDATA_LIST): .*|&\n\t@mkdir -p $(TMP_DIR)|' "$h/src/icu/source/data/Makefile.in"
+    grep -n -A2 '^$(PKGDATA_LIST)' "$h/src/icu/source/data/Makefile.in"
     cd "$h/build/icu-host"
     CC=gcc CXX=g++ "$h/src/icu/source/runConfigureICU" Linux --disable-tests --disable-samples --disable-extras \
         --with-data-packaging=archive
