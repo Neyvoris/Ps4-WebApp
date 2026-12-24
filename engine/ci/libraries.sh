@@ -21,8 +21,8 @@ step() {  # step <name> <function>: once; its log's end when it fails
     local rc=$?
     set -e
     if [ $rc -ne 0 ]; then echo "!! $1 failed"
-        grep -E -A6 "error:|Error |\*\*\*" "$PSB/logs/$1.log" | cut -c1-300 | head -60
-        echo "-- the end of its log"; tail -25 "$PSB/logs/$1.log" | cut -c1-400; exit 1; fi
+        grep -E -A6 "error:|Error at" "$PSB/logs/$1.log" | cut -c1-300 | head -60
+        echo "-- the end of its log"; tail -12 "$PSB/logs/$1.log" | cut -c1-300; exit 1; fi
     touch "$DONE/$1"
 }
 unpack() {  # unpack <file>: a new folder in $PSB/src with what the archive's one folder holds
@@ -59,7 +59,7 @@ ssl() {  # (aria2 and glib-networking use it; the legacy provider built in, no p
         crypto/o_str.c
     grep -c __PS4__ crypto/o_str.c
     env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
-        ./Configure BSD-x86_64 no-shared no-module no-dso no-tests no-docs no-apps no-async no-quic enable-legacy \
+        ./Configure BSD-x86_64 no-shared no-module no-dso no-tests no-docs no-apps no-async no-quic no-engine enable-legacy \
         --prefix="$PS4_SYSROOT" --libdir=lib --openssldir=/app0/wisp/ssl \
         CC="$PS4_CC" AR="$PS4_AR" RANLIB="$PS4_RANLIB" $CFLAGS_KIT
     make -k -j"$JOBS" build_libs
