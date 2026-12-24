@@ -4,44 +4,23 @@ A home screen for websites on a homebrew-enabled PS4 (GoldHEN). Pick a tile with
 the controller and the site opens **full screen, with no browser bar**, like an
 app. Sites live in a simple text file you can edit in the app or over FTP.
 
-> Status: **0.1.0, untested on a console.** It compiles and the PKG validates in
-> CI, but nothing below has been confirmed on real hardware yet. Please send
+> Status: **0.1.0.** Opening sites full screen is confirmed on a console; the
+> list at the end of this page is not checked yet. Please send
 > `/data/ps4webapp/app.log` with any report.
 
-## Why a launcher and not a new browser
+## Two versions
 
-The PS4 browser is slow mainly because of the console, not because Sony forgot
-the GPU:
+- **0.1.0, the launcher** (this page, `src/`): opens sites in the PS4's own web
+  view, `libSceWebBrowserDialog`. It works full screen on a console, but it is
+  Sony's old engine: slow, some films play without sound, and Google serves its
+  old page.
+- **0.2.0, a browser with its own engine** (in progress, [`engine/`](engine/README.md)):
+  WPE WebKit 2.54 with a JavaScript JIT, drawing on the GPU, from the open-source
+  [OrbisWeb](https://github.com/iHaiDeeZ/OrbisWeb), with a tab screen that works
+  like the PS4 browser's.
 
-- **JavaScript.** Modern sites are heavy JavaScript. Fast JS needs a JIT
-  compiler, and homebrew can't allocate executable memory for one
-  ([OrbisFox](https://github.com/Wkrotik/OrbisFox), a full Firefox engine port,
-  reports the JIT gate returns `EPERM` on tested firmware). A homebrew browser
-  would run JS in an interpreter, which is slower than Sony's browser.
-- **GPU page rendering.** OrbisFox also renders pages on the CPU; nobody has a
-  GPU (GNM) backend for a browser engine on PS4. Writing one is a very large
-  project.
-- **CPU.** The PS4's Jaguar cores are slow at the layout and style work that
-  sites do on every scroll.
-
-So a homegrown engine would be *slower*, not faster. This app uses the PS4's own
-WebKit (the system web view, `libSceWebBrowserDialog`) and focuses on what a
-launcher can fix:
-
-- No browser UI and no tabs: just the page, full screen.
-- The launcher frees its display memory while a site is open.
-- One button per site, no typing addresses with the controller.
-- Lighter versions of sites work much better: `youtube.com/tv` (the TV layout),
-  `old.reddit.com`, `en.m.wikipedia.org`, mobile sites in general.
-
-### The fast option (future)
-
-For heavy web apps, the only way to get smooth results is to render the page on
-a PC (real Chrome, real GPU) and stream it to the PS4 as video, which the PS4
-decodes in hardware. That's the same pipeline as Steam Remote Play. You can try
-it today with no new code: open a browser in Steam Big Picture on your PC and
-play it through the Steam Remote Play PS4 client. A dedicated "stream a browser"
-mode could be added to this app later.
+An earlier version of this page said that homebrew can have neither a JIT nor GPU
+page rendering on the PS4. That was wrong: OrbisWeb does both.
 
 ## Controls
 
@@ -98,18 +77,13 @@ bash scripts/package.sh   # PkgTool.Core needs libssl1.1 on LD_LIBRARY_PATH
 Title ID `WEBA00001`, content ID `IV0000-WEBA00001_00-PS4WEBAPP0000000`.
 Version lives in `src/version.h` and `scripts/package.sh`.
 
-## Untested on a console
+## Not checked on a console yet
 
-- The full-screen web view (mode 2 of `SceWebBrowserDialogParam`) and whether it
-  really hides the bar. The 328-byte parameter layout comes from other homebrew
-  (PS4Mount, RommPS, HearBridge) that open the same dialog.
 - L3 + R3 to close the web view.
 - Opening a second site after closing the first. One other project saw the web
   view crash when opened twice; this app terminates and re-initialises it each
   time, but that's unconfirmed.
 - The on-screen keyboard for "Add site" (UTF-16 buffers, as in Apollo Save Tool).
-- Whether sites actually feel faster than in the Browser app. Expect "less
-  clutter", not "a faster engine".
 
 ## License
 
