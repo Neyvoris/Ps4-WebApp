@@ -20,7 +20,7 @@ jobs:
         id: have
         with:
           path: ~/webkit-ui
-          key: engine-webkit-ui-v1
+          key: engine-webkit-ui-v2
           lookup-only: true
       - uses: actions/cache/restore@v4
         if: steps.have.outputs.cache-hit != 'true'
@@ -54,7 +54,7 @@ jobs:
         if: steps.build.outputs.more == 'false'
         with:
           path: ~/webkit-ui
-          key: engine-webkit-ui-v1
+          key: engine-webkit-ui-v2
       - uses: actions/upload-artifact@v4
         if: always() && steps.have.outputs.cache-hit != 'true'
         with:

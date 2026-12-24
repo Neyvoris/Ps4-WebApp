@@ -56,7 +56,8 @@ mkdir -p "$HOME/webkit-ui"
 tar -C "$WB" -c --use-compress-program="zstd -T0 -10" -f "$HOME/webkit-ui/webkit-ui.tar.zst" \
     build/webkit-wasm/{CMakeCache.txt,libwisp-webkit.a,lib/libPAL.a,lib/libSkia.a,lib/libxdgmime-wisp.a} \
     build/webkit-wasm/DerivedSources/{WebKit,WPEPlatform} build/webkit-wasm/JavaScriptCoreGLib \
-    src/WebKit/Source/WebKit/{WPEPlatform,UIProcess/API}
+    src/WebKit/Source/WebKit/{WPEPlatform,UIProcess/API} \
+    src/WebKit/Source/JavaScriptCore/API/glib   # (JavaScriptCoreGLib/Headers/jsc is a link to it)
 ls -l libwisp-webkit.a "$HOME/webkit-ui"
 end
 [ -z "${GITHUB_OUTPUT:-}" ] || echo "more=false" >> "$GITHUB_OUTPUT"

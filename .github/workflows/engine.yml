@@ -68,7 +68,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: ~/webkit-ui
-          key: engine-webkit-ui-v1
+          key: engine-webkit-ui-v2
           fail-on-cache-miss: true
       - name: Tools
         run: engine/ci/tools.sh

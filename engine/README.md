@@ -36,7 +36,7 @@ the last tabs are in `/data/Wisp/`, the same folder as OrbisWeb's.
 ## Build
 
 The workflow **Build browser with its own engine** does it on GitHub: the libraries,
-then WebKit (hours the first time, kept in the cache afterwards), then the package.
+then WebKit (about an hour the first time, kept in the cache afterwards), then the package.
 
 On one's own machine, Ubuntu 24.04 or WSL 2 with it: `ci/local.sh [folder for the result]`.
 On an i7-12700KF with 8 threads for WSL the first build took about 40 minutes, 25 of them
