@@ -14,7 +14,7 @@ app. Sites live in a simple text file you can edit in the app or over FTP.
   view, `libSceWebBrowserDialog`. It works full screen on a console, but it is
   Sony's old engine: slow, some films play without sound, and Google serves its
   old page.
-- **0.2.0, a browser with its own engine** (in progress, [`engine/`](engine/README.md)):
+- **0.2.0, a browser with its own engine** (builds, not yet tried on a console, [`engine/`](engine/README.md)):
   WPE WebKit 2.54 with a JavaScript JIT, drawing on the GPU, from the open-source
   [OrbisWeb](https://github.com/iHaiDeeZ/OrbisWeb), with a tab screen that works
   like the PS4 browser's.

@@ -38,6 +38,10 @@ the last tabs are in `/data/Wisp/`, the same folder as OrbisWeb's.
 The workflow **Build browser with its own engine** does it on GitHub: the libraries,
 then WebKit (hours the first time, kept in the cache afterwards), then the package.
 
+On one's own machine, Ubuntu 24.04 or WSL 2 with it: `ci/local.sh [folder for the result]`.
+On an i7-12700KF with 8 threads for WSL the first build took about 40 minutes, 25 of them
+WebKit; after a change to the UI alone it takes one or two.
+
 Only the UI process (`eboot.bin`) is built from source. The web and network
 processes and the data are taken unchanged out of OrbisWeb's v1.10 package, whose
 SHA-256 is in `ci/sources.txt`. WebKit is compiled with the same version, patches and
