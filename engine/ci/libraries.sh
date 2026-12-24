@@ -58,6 +58,10 @@ ssl() {  # (aria2 and glib-networking use it; the legacy provider built in, no p
         -e 's/^#elif (defined(_POSIX_C_SOURCE) \&\& _POSIX_C_SOURCE >= 200112L) || \\$/#elif defined(__PS4__) || (defined(_POSIX_C_SOURCE) \&\& _POSIX_C_SOURCE >= 200112L) || \\/' \
         crypto/o_str.c
     grep -c __PS4__ crypto/o_str.c
+    # its seed: ps4-kit's getentropy (the PS4 kernel's random numbers). A weak reference would not take it from
+    # an archive, and create-fself refuses one that stays open
+    sed -i '/extern int getentropy(/s/ __attribute__((weak))//' providers/implementations/rands/seeding/rand_unix.c
+    grep -n 'extern int getentropy(.*length);$' providers/implementations/rands/seeding/rand_unix.c
     env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
         ./Configure BSD-x86_64 no-shared no-module no-dso no-tests no-docs no-apps no-async no-quic no-engine enable-legacy \
         --prefix="$PS4_SYSROOT" --libdir=lib --openssldir=/app0/wisp/ssl \
@@ -93,7 +97,7 @@ tree() {
 step libcxx libcxx
 step zlib zlib
 step png png
-step ssl ssl
+step ssl-2 ssl     # (-2: built again where a kept build has the one before)
 step headers headers
 step icu-host icuhost
 step tree tree
