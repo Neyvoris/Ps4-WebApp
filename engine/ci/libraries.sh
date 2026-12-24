@@ -21,7 +21,7 @@ step() {  # step <name> <function>: once; its log's end when it fails
     local rc=$?
     set -e
     if [ $rc -ne 0 ]; then echo "!! $1 failed"
-        grep -E -A6 "error:|Error at" "$PSB/logs/$1.log" | cut -c1-300 | head -60
+        grep -E -A6 "error:|Error at" "$PSB/logs/$1.log" | cut -c1-300 | head -60 || true
         echo "-- the end of its log"; tail -12 "$PSB/logs/$1.log" | cut -c1-300; exit 1; fi
     touch "$DONE/$1"
 }
