@@ -1,28 +1,46 @@
 # PS4 WebApp
 
-A home screen for websites on a homebrew-enabled PS4 (GoldHEN). Pick a tile with
-the controller and the site opens **full screen, with no browser bar**, like an
-app. Sites live in a simple text file you can edit in the app or over FTP.
+A web browser with its own engine for a homebrew-enabled PS4 (GoldHEN). It opens
+with your tabs on the screen, like the PS4's own browser, and shows pages with a
+new WebKit instead of Sony's old one.
 
-> Status: **0.1.0.** Opening sites full screen is confirmed on a console; the
-> list at the end of this page is not checked yet. Please send
-> `/data/ps4webapp/app.log` with any report.
+> Status: **0.2.0 runs on a console.** Please send the files in `/data/Wisp/logs`
+> with any report, and your PS4's model and firmware.
 
-## Two versions
+## Download
 
-- **0.1.0, the launcher** (this page, `src/`): opens sites in the PS4's own web
-  view, `libSceWebBrowserDialog`. It works full screen on a console, but it is
-  Sony's old engine: slow, some films play without sound, and Google serves its
-  old page.
-- **0.2.0, a browser with its own engine** (builds, not yet tried on a console, [`engine/`](engine/README.md)):
-  WPE WebKit 2.54 with a JavaScript JIT, drawing on the GPU, from the open-source
-  [OrbisWeb](https://github.com/iHaiDeeZ/OrbisWeb), with a tab screen that works
-  like the PS4 browser's.
+**[PS4-WebApp-0.2.0.pkg](https://github.com/Neyvoris/Ps4-WebApp/releases/tag/v0.2.0)**
+(658 MB). Copy it to a USB drive and install it with GoldHEN's Package Installer.
+It takes the place of 0.1.0.
 
-An earlier version of this page said that homebrew can have neither a JIT nor GPU
-page rendering on the PS4. That was wrong: OrbisWeb does both.
+## What it is
+
+The engine is [OrbisWeb](https://github.com/iHaiDeeZ/OrbisWeb) 1.10 by iHaiDeeZ:
+WPE WebKit 2.54 with a JavaScript JIT, drawing on the PS4's GPU. This project adds
+the tab screen; [`engine/`](engine/README.md) has the changes and the build.
 
 ## Controls
+
+| Button | On the tab screen | On a page |
+| --- | --- | --- |
+| L2 / R2 | Previous / next tab (hold to run through them) | Show the tabs |
+| Cross | Open the tab | Click |
+| Square | Open the tab full screen | Full screen on / off (hold: open the link in a new tab) |
+| Triangle | Open the tab and type an address | Type an address |
+| Circle | Back to the page (hold for a second: close the tab) | Back |
+
+The last card, with the plus, is a new tab. The other buttons are
+[OrbisWeb's](https://github.com/iHaiDeeZ/OrbisWeb#readme). Settings, sign-ins and the
+last tabs are kept in `/data/Wisp/`, the same folder as OrbisWeb's.
+
+## 0.1.0, the launcher
+
+The first version (`src/`) is a home screen for websites that opens them full screen
+in the PS4's own web view, `libSceWebBrowserDialog`. That is Sony's old engine: slow,
+some films play without sound, and Google serves its old page. Its sites live in a
+text file; its log is `/data/ps4webapp/app.log`.
+
+### Controls
 
 | Button | On a site tile | On "Add site" |
 | --- | --- | --- |
@@ -44,7 +62,7 @@ the PS4's own bar, which has a close button.
 If the full-screen web view fails to open, the app tries the version with a bar,
 then the PS4 Browser app.
 
-## Your sites
+### Your sites
 
 `/data/ps4webapp/sites.txt`, one site per line:
 
@@ -58,7 +76,7 @@ Home Assistant|http://192.168.1.20:8123|bar
 `bar` opens that site with the browser bar. The file is created with a starter
 list on first run.
 
-## Build
+### Build
 
 GitHub Actions builds the PKG on every push to `main` (workflow
 **Build PS4 package**; download the `PS4-WebApp-pkg` artifact). Install it with
@@ -77,7 +95,7 @@ bash scripts/package.sh   # PkgTool.Core needs libssl1.1 on LD_LIBRARY_PATH
 Title ID `WEBA00001`, content ID `IV0000-WEBA00001_00-PS4WEBAPP0000000`.
 Version lives in `src/version.h` and `scripts/package.sh`.
 
-## Not checked on a console yet
+### Not checked on a console yet
 
 - L3 + R3 to close the web view.
 - Opening a second site after closing the first. One other project saw the web
@@ -87,6 +105,8 @@ Version lives in `src/version.h` and `scripts/package.sh`.
 
 ## License
 
-GPL-3.0-only. The VideoOut setup follows
-[steam-remote-play-ps4](https://github.com/Neyvoris/steam-remote-play-ps4);
+GPL-3.0-only; the changes to OrbisWeb in `engine/patches` are GPL-2.0-or-later, as
+OrbisWeb is. [`engine/CREDITS.txt`](engine/CREDITS.txt) names the engine's parts. In
+0.1.0 the VideoOut setup follows
+[steam-remote-play-ps4](https://github.com/Neyvoris/steam-remote-play-ps4), and
 `src/font8x8.h` is public domain.

@@ -3,7 +3,7 @@ name: Build browser with its own engine
 on:
   workflow_dispatch:
   push:
-    branches: [claude/webkit-engine]
+    branches: [main]
     paths: [engine/**, .github/workflows/engine*.yml]
 permissions:
   contents: read

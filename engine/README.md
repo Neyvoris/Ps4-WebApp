@@ -5,7 +5,7 @@ PS4 WebApp 0.2.0 is [OrbisWeb](https://github.com/iHaiDeeZ/OrbisWeb) 1.10 by iHa
 2.54.2 with JavaScriptCore's JIT, drawing on the GPU through Mesa (Zink on RADV),
 with GStreamer and FFmpeg for sound and video. Nothing of Sony's browser is used.
 
-> Status: in progress. **Not run on a console yet.**
+> Status: 0.2.0 runs on a console.
 
 ## Controls
 
