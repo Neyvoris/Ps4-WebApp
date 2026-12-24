@@ -1,0 +1,64 @@
+# One turn at compiling WebKit for the UI (engine.yml calls it twice: a turn may run out of time, and the next
+# one goes on from what the compiler's cache holds).
+name: Engine, WebKit
+on:
+  workflow_call:
+    outputs:
+      more:
+        value: ${{ jobs.webkit.outputs.more }}
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    outputs:
+      more: ${{ steps.build.outputs.more }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: have
+        with:
+          path: ~/webkit-ui
+          key: engine-webkit-ui-v1
+          lookup-only: true
+      - uses: actions/cache/restore@v4
+        if: steps.have.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /opt/pacbrew
+            ~/ps4kit-build
+            ~/wisp-build
+            ~/pschrome-build
+          key: engine-libs-v1-${{ github.run_id }}
+          restore-keys: engine-libs-v1-
+      - uses: actions/cache/restore@v4
+        if: steps.have.outputs.cache-hit != 'true'
+        with:
+          path: ~/ccache
+          key: engine-ccache-v1-${{ github.run_id }}
+          restore-keys: engine-ccache-v1-
+      - name: Tools
+        if: steps.have.outputs.cache-hit != 'true'
+        run: engine/ci/tools.sh
+      - name: WebKit
+        id: build
+        if: steps.have.outputs.cache-hit != 'true'
+        run: engine/ci/webkit.sh 310
+      - uses: actions/cache/save@v4
+        if: always() && steps.have.outputs.cache-hit != 'true' && steps.build.conclusion != 'skipped'
+        with:
+          path: ~/ccache
+          key: engine-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}-${{ github.job }}-${{ steps.build.outputs.more }}
+      - uses: actions/cache/save@v4
+        if: steps.build.outputs.more == 'false'
+        with:
+          path: ~/webkit-ui
+          key: engine-webkit-ui-v1
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.have.outputs.cache-hit != 'true'
+        with:
+          name: webkit-logs-${{ steps.build.outputs.more }}
+          path: ~/wisp-build/logs/webkit*.log
+          if-no-files-found: ignore
+          overwrite: true

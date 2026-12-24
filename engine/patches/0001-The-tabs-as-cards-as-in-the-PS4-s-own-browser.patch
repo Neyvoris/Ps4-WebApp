@@ -1,0 +1,1414 @@
+From 3809773905a364c2beb24c4b6d7e4922bc38342a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 09:54:05 +0000
+Subject: [PATCH 1/2] The tabs as cards, as in the PS4's own browser
+
+At the start and with L2 / R2 over a page, every open tab shows as a card:
+L2 / R2 go through them, Cross opens the one in the middle, Square opens it
+full screen, Circle goes back (held a second, the tab closes), and the last
+card is a new tab. Square on a page is full screen on and off (held, a link
+opens in a new tab), and R2 no longer clicks. The last tabs come back at
+every start, with a picture of each kept in /data/Wisp/run/cards.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LLKJRzeZva5CgR9mNxefas
+---
+ app/CMakeLists.txt               |   2 +-
+ app/src/ui/browser.cpp           | 457 ++++++++++++++++++++++++++++++-
+ app/src/ui/overview.cpp          | 415 ++++++++++++++++++++++++++++
+ app/src/ui/overview.h            |  61 +++++
+ app/src/ui/pages.cpp             |   4 +-
+ app/src/ui/shell/input.cpp       |   8 +-
+ app/src/ui/shell/input.h         |   7 +-
+ tests/overview/overview_test.cpp | 141 ++++++++++
+ tests/overview/run.sh            |  19 ++
+ 9 files changed, 1094 insertions(+), 20 deletions(-)
+ create mode 100644 app/src/ui/overview.cpp
+ create mode 100644 app/src/ui/overview.h
+ create mode 100644 tests/overview/overview_test.cpp
+ create mode 100755 tests/overview/run.sh
+
+diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
+index 9b5c2c6..56fc3b9 100644
+--- a/app/CMakeLists.txt
++++ b/app/CMakeLists.txt
+@@ -180,7 +180,7 @@ target_compile_definitions(wisp_common PRIVATE WISP_VERSION="${WISP_VERSION}")
+ target_compile_options(wisp_common PRIVATE -std=c++20 -O2)
+ 
+ # --- The UI (eboot.bin) ---------------------------------------------------------------------------
+-add_executable(wisp ${SRC}/ui/main.cpp ${SRC}/ui/browser.cpp ${SRC}/ui/cursor.cpp ${SRC}/ui/platform.cpp ${SRC}/ui/process_manager.cpp
++add_executable(wisp ${SRC}/ui/main.cpp ${SRC}/ui/browser.cpp ${SRC}/ui/overview.cpp ${SRC}/ui/cursor.cpp ${SRC}/ui/platform.cpp ${SRC}/ui/process_manager.cpp
+     ${SRC}/ui/audio_out.cpp ${SRC}/ui/logins.cpp ${SRC}/ui/upload_server.cpp
+     ${SRC}/ui/ext/extensions.cpp ${SRC}/ui/ext/package.cpp ${SRC}/ui/files/files.cpp ${SRC}/ui/pages.cpp
+     ${SRC}/ui/gpu_space.c ${SRC}/ui/shell/screen.cpp ${SRC}/ui/shell/input.cpp ${SRC}/ui/shell/keyboard.cpp
+diff --git a/app/src/ui/browser.cpp b/app/src/ui/browser.cpp
+index 2ff12d7..46e7485 100644
+--- a/app/src/ui/browser.cpp
++++ b/app/src/ui/browser.cpp
+@@ -6,9 +6,11 @@
+ // Each frame is composed in ordinary memory and written to the screen's write-combined buffer once
+ // (reading that memory back is very slow).
+ //
+-// Controls: left stick / touch pad / USB mouse move the pointer; Cross (or R2) clicks; Square opens a
+-// link in a new tab; Circle goes back; Triangle edits the address; L1 / R1 switch tabs; OPTIONS opens
+-// the menu; the right stick and the D-pad's up/down scroll; D-pad left/right go back/forward.
++// Controls (as the PS4's own browser has them, since PS4 WebApp): left stick / touch pad / USB mouse move the
++// pointer; Cross clicks; L2 / R2 show the tabs as cards and go through them (overview_*); Square is full
++// screen on and off, held it opens a link in a new tab; Circle goes back; Triangle edits the address; L1 / R1
++// switch tabs; OPTIONS opens the menu; the right stick and the D-pad's up/down scroll; D-pad left/right go
++// back/forward.
+ // A USB mouse works as on a computer: left click, right click (the page's menu: open in a new tab,
+ // copy the link, save the image, ...), middle click (a link in a new tab), the side buttons (back,
+ // forward), the wheel (Shift: sideways; Ctrl: zoom) and its tilt. A USB keyboard types into the
+@@ -28,6 +30,7 @@
+ #include "files/archives.h"
+ #include "files/files.h"
+ #include "logins.h"
++#include "overview.h"
+ #include "pages.h"
+ #include "upload_server.h"
+ #include "platform.h"
+@@ -124,6 +127,10 @@ struct Tab {
+     double hidden_at = 0;         // when it last stopped being the tab on show
+     GBytes *session = nullptr;    // (asleep) WebKit's session state
+     std::shared_ptr<Picture> picture;
++    // (WebApp) its picture as a card: the large one only while the cards are on show, and the page they show
++    overview::Picture card_large, card_small;
++    std::string card_uri;
++    bool card_plain = false;      // no picture of the page yet: its name on a colour
+ };
+ 
+ struct Download {
+@@ -140,7 +147,7 @@ struct ExtButton {
+     ps4ui::Image icon;
+ };
+ 
+-enum class Overlay { None, Menu, Downloads, Extensions, Context, Addresses, Tabs, LoginOffer, Choice };
++enum class Overlay { None, Menu, Downloads, Extensions, Context, Addresses, Tabs, LoginOffer, Choice, Overview };
+ 
+ // (v1.01) a tab closed lately, for Reopen closed tab (Ctrl+Shift+T): its address, title and WebKit's session state
+ struct ClosedTab {
+@@ -283,6 +290,21 @@ struct State {
+     std::deque<ChoiceBox> choice_queue;
+     // (v1.01) what the session file was last written with (save_session)
+     std::string session_written;
++    // (WebApp) the tabs as cards (Overlay::Overview): the one chosen (tabs.size(): the new-tab card), where the
++    // cards are while they slide, their picture (BGRA) and whether it needs drawing
++    int overview_index = 0;
++    float overview_position = 0;
++    std::unique_ptr<Canvas> overview_canvas;
++    std::vector<uint32_t> overview_pixels;
++    bool overview_dirty = true;
++    std::string overview_shown;         // what the cards said when they were drawn (overview_words)
++    double overview_checked = 0;        // when the page on show and the cards' words were last looked at
++    uint64_t overview_serial = 0;       // the frame of the page on show that its card has
++    bool overview_pointer = false;      // the pointer moved since the cards came up: it chooses
++    double overview_circle_at = 0;      // Circle down since (0: up, or its hold is over)
++    float overview_wheel = 0;
++    int overview_gamepad_tab = 0;       // a page of this tab began to read gamepads under the cards
++    double square_at = 0;               // (a page) Square down since (0: up, or its hold is over)
+ };
+ 
+ State S;
+@@ -728,6 +750,7 @@ void open_address_keyboard();
+ void edit_stop();
+ std::string page_host(const std::string &uri);
+ void find_end();
++void card_capture(Tab &tab, bool keep);
+ 
+ // --- Per-site choices (v1.01): the zoom and the mobile layout, by host ---------------------------------------
+ // /data/Wisp/sites.tsv: host, zoom (0: the default), mobile (1: a phone's user agent). Applied as a page of the
+@@ -2884,6 +2907,7 @@ void put_to_sleep(int index, const char *why)
+         tab.picture = picture;
+         std::thread(picture_writer, picture).detach();
+     }
++    card_capture(tab, true);
+     ext::tab_removed(tab.id);   // (to extensions a sleeping tab is a discarded one: gone until it wakes)
+     g_object_unref(tab.view);   // WebKit closes the page in the web process
+     tab.view = nullptr;
+@@ -3067,6 +3091,8 @@ void set_game_mode(bool on, const char *why)
+ {
+     if (S.game_mode == on)
+         return;
++    if (on && S.overlay == Overlay::Overview)   // (the cards need the controller)
++        S.overlay = Overlay::None;
+     S.game_mode = on;
+     shell::input_pad_to_ui(!on);
+     if (!on) {
+@@ -3128,6 +3154,10 @@ void on_gamepads_in_use(bool in_use)
+     Tab *tab = active_tab();
+     if (!tab || S.game_mode)
+         return;   // (Files, Downloads or the player on show: a page in the background reads them)
++    if (S.overlay == Overlay::Overview) {   // (WebApp: when the cards go, overview_tick)
++        S.overview_gamepad_tab = tab->id;
++        return;
++    }
+     if (gamepad_declined(page_host(tab->uri))) {
+         toast(std::string("This page can take the controller: ") + GIVE_BACK);
+         return;
+@@ -3231,6 +3261,8 @@ void activate(int index)
+     }
+     if (S.game_mode && index != S.active)
+         set_game_mode(false, "another tab on show");
++    if (index != S.active && active_entry())
++        card_capture(*active_entry(), true);
+     if (S.active >= 0 && S.active < static_cast<int>(S.tabs.size()) && S.active != index)
+         S.tabs[S.active].hidden_at = wisp_seconds();
+     for (int i = 0; i < static_cast<int>(S.tabs.size()); i++)
+@@ -4411,6 +4443,7 @@ int pip_index()
+ }
+ 
+ void overlay_rows(int y0, int y1);
++void draw_overview();   // (the tabs as cards: below, before handle_input)
+ 
+ void draw_pip()
+ {
+@@ -4731,9 +4764,11 @@ void compose(const shell::Input &in)
+     }
+     if (has_frame)
+         S.shown_serial = frame.serial;
++    const bool cards = S.overlay == Overlay::Overview;   // (they cover the whole screen)
+     for (int y = 0; y < H; y++) {
+         if (S.restore[y]) {
+-            base_row(y, has_frame ? &frame : nullptr);
++            if (!cards)
++                base_row(y, has_frame ? &frame : nullptr);
+             S.row_gen[y] = S.gen;
+         }
+     }
+@@ -4805,7 +4840,9 @@ void compose(const shell::Input &in)
+     draw_pip();
+     if (S.find_on && tab && S.overlay == Overlay::None)
+         draw_find_bar();
+-    if (S.overlay == Overlay::Menu)
++    if (S.overlay == Overlay::Overview)
++        draw_overview();
++    else if (S.overlay == Overlay::Menu)
+         draw_menu();
+     else if (S.overlay == Overlay::Tabs)
+         draw_tab_list();
+@@ -4820,8 +4857,8 @@ void compose(const shell::Input &in)
+     else if (S.overlay == Overlay::Addresses || S.editing)
+         draw_addresses();
+     if (!S.toast.empty() && wisp_seconds() < S.toast_until)
+-        draw_status_line(S.toast, H - 100, TEXT);
+-    if (in.pad || in.mouse)
++        draw_status_line(S.toast, cards ? 20 : H - 100, TEXT);
++    if ((in.pad || in.mouse) && (!cards || S.overview_pointer))
+         draw_pointer(in.x, in.y);
+     for (int y = 0; y < H; y++)
+         if (S.overlay_now[y])
+@@ -5825,6 +5862,368 @@ ListKey list_key(const std::vector<shell::KeyEvent> &keys)
+     return result;
+ }
+ 
++// --- The tabs as cards (PS4 WebApp; ui/overview.h draws them) -----------------------------------------------
++// As in the PS4's own browser: the app starts with them, L2 / R2 bring them up over a page and go through them,
++// Cross opens the one in the middle, Square opens it full screen, Circle goes back (held a second: the tab
++// closes), and the last card is a new tab. A web tab's picture is also kept in CARDS_DIR, by its address, for
++// the next start (OrbisWeb's own pages, such as the saved logins, are not).
++
++const char *const CARDS_DIR = WISP_DATA "/run/cards";
++constexpr double CLOSE_HOLD_S = 1.0;
++constexpr int LARGE_CARDS = 2;   // the large pictures in memory: this many on each side of the one chosen
++
++bool own_page(const std::string &uri) { return uri.rfind("orbisweb:", 0) == 0 || uri.rfind("about:", 0) == 0; }
++
++std::string card_path(const std::string &uri)
++{
++    uint64_t hash = 14695981039346656037ull;
++    for (const char c : uri)
++        hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
++    char name[32];
++    snprintf(name, sizeof name, "/%016llx", static_cast<unsigned long long>(hash));
++    return CARDS_DIR + std::string(name);
++}
++
++// The tab's pictures from what it shows now, if it shows anything; keep: the large one to disk too
++void card_capture(Tab &tab, bool keep)
++{
++    Frame frame;
++    const std::vector<uint32_t> *drawn = tab.files && files::visible() ? &S.files_pixels : tab.downloads && dm::visible() ? &S.dm_pixels : nullptr;
++    if (drawn && !drawn->empty()) {
++        frame.pixels = reinterpret_cast<const uint8_t *>(drawn->data());
++        frame.width = W, frame.height = static_cast<int>(drawn->size() / W), frame.stride = W * 4;
++    } else if (!tab.view || !platform_frame(tab.wpe, frame)) {
++        return;
++    }
++    const auto large = overview::picture_of_frame(frame.pixels, frame.width, frame.height, frame.stride, overview::CARD_W, overview::CARD_H);
++    if (!large)
++        return;
++    tab.card_large = large;
++    tab.card_small = overview::small_picture(*large);
++    tab.card_uri = tab.loading ? std::string() : tab.uri;   // (another picture when it has loaded: card_fill)
++    tab.card_plain = false;
++    if (keep && tab.view && !tab.loading && !tab.uri.empty() && !own_page(tab.uri)) {
++        mkdir(WISP_DATA "/run", 0777);
++        mkdir(CARDS_DIR, 0777);
++        std::thread([path = card_path(tab.uri), large] { overview::save_picture(path, *large); }).detach();
++    }
++    if (S.overlay != Overlay::Overview)
++        tab.card_large.reset();
++}
++
++// The files of pages no tab shows any more go
++void cards_sweep()
++{
++    std::vector<std::string> keep;
++    for (const Tab &tab : S.tabs) {
++        keep.push_back(card_path(tab.uri));
++        keep.push_back(keep.back() + ".new");   // (being written)
++    }
++    overview::remove_pictures(CARDS_DIR, keep);
++}
++
++std::string card_title(const Tab &tab)
++{
++    if (tab.files)
++        return "Files";
++    if (tab.downloads)
++        return "Downloads";
++    if (!tab.title.empty())
++        return tab.title;
++    return tab.uri.empty() ? "New tab" : tab.uri;
++}
++
++// One tab's missing picture, the nearest to the one chosen first: its frame, its file or its name. One a frame,
++// so that the cards come up at once and fill in.
++bool card_fill()
++{
++    const int n = static_cast<int>(S.tabs.size());
++    int best = -1;
++    for (int i = 0; i < n; i++) {
++        Tab &tab = S.tabs[i];
++        const int away = std::abs(i - S.overview_index);
++        if (away > LARGE_CARDS)
++            tab.card_large.reset();
++        Frame frame;
++        const bool stale = (tab.card_plain || tab.card_uri != tab.uri) && !tab.loading && tab.view && platform_frame(tab.wpe, frame)
++            && frame.width >= overview::CARD_W;
++        if ((!tab.card_small || stale || (away <= LARGE_CARDS && !tab.card_large)) && (best < 0 || away < std::abs(best - S.overview_index)))
++            best = i;
++    }
++    if (best < 0)
++        return false;
++    Tab &tab = S.tabs[best];
++    card_capture(tab, false);
++    if (tab.card_large)
++        return true;
++    if (!tab.files && !tab.downloads && !tab.player && !own_page(tab.uri))
++        tab.card_large = overview::load_picture(card_path(tab.uri), overview::CARD_W, overview::CARD_H);
++    tab.card_plain = !tab.card_large;
++    if (tab.card_large) {
++        tab.card_small = overview::small_picture(*tab.card_large);
++    } else {
++        const std::string host = page_host(tab.uri);
++        const std::string name = host.empty() || own_page(tab.uri) ? card_title(tab) : host.rfind("www.", 0) == 0 ? host.substr(4) : host;
++        tab.card_large = overview::plain_picture(name, overview::CARD_W, overview::CARD_H);
++        tab.card_small = overview::plain_picture(name, overview::SMALL_W, overview::SMALL_H);
++    }
++    tab.card_uri = tab.uri;
++    return true;
++}
++
++extern "C" int32_t sceSystemServiceParamGetInt(int32_t id, int32_t *value);
++bool console_in_russian()
++{
++    static const bool russian = [] {
++        int32_t language = 0;
++        return sceSystemServiceParamGetInt(1 /* LANG */, &language) == 0 && language == 8;
++    }();
++    return russian;
++}
++
++overview::View overview_view()
++{
++    overview::View view;
++    view.russian = console_in_russian();
++    view.selected = S.overview_index;
++    view.position = S.overview_position;
++    if (S.overview_circle_at > 0 && S.overview_index < static_cast<int>(S.tabs.size())) {
++        const double held = wisp_seconds() - S.overview_circle_at;
++        view.close_hold = held < 0.2 ? 0 : static_cast<float>(held / CLOSE_HOLD_S);
++    }
++    for (const Tab &tab : S.tabs) {
++        overview::Card card;
++        card.title = card_title(tab);
++        if (!tab.files && !tab.downloads && !tab.player && !own_page(tab.uri)) {
++            const size_t scheme = tab.uri.find("://");
++            card.address = scheme == std::string::npos ? tab.uri : tab.uri.substr(scheme + 3);
++            if (!card.address.empty() && card.address.back() == '/')
++                card.address.pop_back();
++        }
++        if (tab.id == S.pip_id)
++            card.note = view.russian ? "картинка в картинке" : "picture in picture";
++        else if (tab.view && webkit_web_view_is_playing_audio(tab.view))
++            card.note = view.russian ? "играет звук" : "playing sound";
++        card.progress = tab.loading ? tab.progress : -1;
++        card.large = tab.card_large;
++        card.small = tab.card_small;
++        view.cards.push_back(std::move(card));
++    }
++    return view;
++}
++
++// what the cards say, to see when they need drawing again
++std::string overview_words(const overview::View &view)
++{
++    std::string words;
++    for (const overview::Card &card : view.cards)
++        words += card.title + "\n" + card.address + "\n" + card.note + "\n" + std::to_string(static_cast<int>(card.progress * 50)) + "\n";
++    return words;
++}
++
++void draw_overview()
++{
++    const size_t pixels = static_cast<size_t>(W) * H;
++    if (S.overview_dirty || S.overview_pixels.size() != pixels) {
++        if (!S.overview_canvas)
++            S.overview_canvas = std::make_unique<Canvas>(W, H);
++        overview::draw(*S.overview_canvas, overview_view());
++        S.overview_pixels.resize(pixels);
++        const uint32_t *src = S.overview_canvas->data();
++        ps4ui::parallel_rows(0, H, pixels, [&](int a, int b) {
++            for (size_t i = static_cast<size_t>(a) * W; i < static_cast<size_t>(b) * W; i++)
++                S.overview_pixels[i] = swizzle(src[i]);
++        });
++        S.overview_dirty = false;
++    }
++    memcpy(S.compose.data(), S.overview_pixels.data(), pixels * 4);
++    overlay_rows(0, H);
++}
++
++void overview_open()
++{
++    close_popup();
++    edit_stop();
++    if (S.pointer_down) {   // (the page is not left with a button held)
++        S.pointer_down = false;
++        page_pointer(WPE_EVENT_POINTER_UP, S.pointer_x, S.pointer_y, 1);
++    }
++    S.overlay = Overlay::Overview;
++    S.overview_index = std::max(0, S.active);
++    S.overview_position = static_cast<float>(S.overview_index);
++    S.overview_pointer = false;
++    S.overview_circle_at = 0;
++    S.overview_wheel = 0;
++    S.overview_checked = 0;
++    S.overview_serial = 0;
++    S.overview_dirty = S.dirty = true;
++    if (Tab *tab = active_entry())
++        card_capture(*tab, true);
++}
++
++void overview_choose(int index)
++{
++    index = std::clamp(index, 0, static_cast<int>(S.tabs.size()));
++    if (index == S.overview_index)
++        return;
++    S.overview_index = index;
++    S.overview_circle_at = 0;
++    S.overview_dirty = S.dirty = true;
++}
++
++// The card chosen, on show: a page with the toolbar over it, or the whole screen
++void overview_take(bool fullscreen)
++{
++    const int index = S.overview_index;
++    if (index >= static_cast<int>(S.tabs.size())) {
++        if (!new_tab(new_tab_uri(), nullptr, true))
++            return;   // (short of memory: the toast says so)
++    } else {
++        if (!fullscreen && index == S.active)
++            leave_page_fullscreen();
++        activate(index);
++    }
++    S.overlay = Overlay::None;
++    if (S.fullscreen != fullscreen)
++        set_fullscreen(fullscreen);
++    S.dirty = S.toolbar_dirty = true;
++}
++
++void overview_input(const shell::Input &in, const std::vector<shell::KeyEvent> &keys, ListKey lkey)
++{
++    int step = 0;
++    if ((in.repeat & (shell::BTN_R2 | shell::BTN_RIGHT)) || (in.pressed & shell::BTN_NEXT))
++        step++;
++    if ((in.repeat & (shell::BTN_L2 | shell::BTN_LEFT)) || (in.pressed & shell::BTN_PREV))
++        step--;
++    bool remove = false;
++    for (const shell::KeyEvent &key : keys) {
++        if (!key.down)
++            continue;
++        if (key.vkey == 0x27)        // right, left, Delete
++            step++;
++        else if (key.vkey == 0x25)
++            step--;
++        else if (key.vkey == 0x2E)
++            remove = true;
++    }
++    S.overview_wheel += in.scroll;   // (a notch of the wheel is 3 lines)
++    for (; S.overview_wheel >= 3; S.overview_wheel -= 3)
++        step++;
++    for (; S.overview_wheel <= -3; S.overview_wheel += 3)
++        step--;
++    if (step) {
++        S.overview_pointer = false;
++        overview_choose(S.overview_index + step);
++    }
++    if (in.moved)
++        S.overview_pointer = true;
++    const bool on_tab = S.overview_index < static_cast<int>(S.tabs.size());
++
++    if (in.pressed & shell::BTN_CLICK) {
++        // under the pointer, once it has moved: another card comes to the middle, the middle one opens
++        if (S.overview_pointer) {
++            const overview::Target at = overview::target_at(overview_view(), in.x, in.y);
++            if (at.index >= 0 && at.index != S.overview_index) {
++                overview_choose(at.index);
++                return;
++            }
++        }
++        overview_take(false);
++        return;
++    }
++    if (lkey == LIST_TAKE) {
++        overview_take(false);
++        return;
++    }
++    if (on_tab && (in.pressed & shell::BTN_MENU) && !(in.pressed & shell::BTN_MOUSE_RIGHT)) {
++        overview_take(true);
++        return;
++    }
++    if (in.pressed & shell::BTN_SWITCH) {
++        overview_take(false);
++        if (S.overlay == Overlay::None)
++            open_address_keyboard();
++        return;
++    }
++    if (in.pressed & shell::BTN_START) {
++        S.overlay = Overlay::Menu;
++        S.menu_index = 0;
++        S.dirty = true;
++        return;
++    }
++    if (lkey == LIST_CLOSE) {
++        S.overlay = Overlay::None;
++        S.dirty = true;
++        return;
++    }
++    // Circle: back to the page when it comes up again, or held, the tab closes
++    if (in.pressed & shell::BTN_BACK)
++        S.overview_circle_at = wisp_seconds();
++    if (S.overview_circle_at > 0) {
++        S.overview_dirty = S.dirty = true;
++        if (!(in.held & shell::BTN_BACK)) {
++            S.overview_circle_at = 0;
++            S.overlay = Overlay::None;
++        } else if (on_tab && wisp_seconds() - S.overview_circle_at >= CLOSE_HOLD_S) {
++            S.overview_circle_at = 0;
++            remove = true;
++        }
++    }
++    if (remove && on_tab)
++        close_tab(S.overview_index);
++}
++
++// Each frame: the cards slide, their pictures come in, and the page on show is looked at twice a second; when
++// the cards go, their large pictures do too
++void overview_tick(float dt)
++{
++    static bool was_open = false;
++    const bool open = S.overlay == Overlay::Overview;
++    if (was_open && !open) {
++        for (Tab &tab : S.tabs)
++            tab.card_large.reset();
++        S.overview_canvas.reset();
++        std::vector<uint32_t>().swap(S.overview_pixels);
++        cards_sweep();
++        const Tab *tab = active_tab();
++        if (S.overview_gamepad_tab && tab && tab->id == S.overview_gamepad_tab && platform_gamepads_in_use())
++            on_gamepads_in_use(true);
++        S.overview_gamepad_tab = 0;
++    }
++    was_open = open;
++    if (!open)
++        return;
++    const int n = static_cast<int>(S.tabs.size());
++    overview_choose(std::min(S.overview_index, n));   // (a tab closed)
++    const float target = static_cast<float>(S.overview_index);
++    if (S.overview_position != target) {
++        S.overview_position = std::clamp(S.overview_position, target - 2.5f, target + 2.5f);   // (not past every card of a long row)
++        S.overview_position += (target - S.overview_position) * (1 - std::exp(-dt * 16));
++        if (std::fabs(target - S.overview_position) < 0.004f)
++            S.overview_position = target;
++        S.overview_dirty = S.dirty = true;
++    }
++    if (card_fill())
++        S.overview_dirty = S.dirty = true;
++    const double now = wisp_seconds();
++    if (now - S.overview_checked < 0.5)
++        return;
++    S.overview_checked = now;
++    Tab *tab = active_tab();
++    Frame frame;
++    if (tab && platform_frame(tab->wpe, frame) && frame.serial != S.overview_serial) {
++        S.overview_serial = frame.serial;
++        card_capture(*tab, false);
++        S.overview_dirty = S.dirty = true;   // (composing also lets WebKit draw the page's next frame)
++    }
++    const std::string words = overview_words(overview_view());
++    if (words != S.overview_shown) {
++        S.overview_shown = words;
++        S.overview_dirty = S.dirty = true;
++    }
++}
++
+ void handle_input(const shell::Input &in, float dt)
+ {
+     S.pointer_x = in.x;
+@@ -5864,6 +6263,11 @@ void handle_input(const shell::Input &in, float dt)
+         S.dirty = true;
+         return;
+     }
++    // (WebApp) L2 / R2: the tabs as cards
++    if ((in.pressed & (shell::BTN_L2 | shell::BTN_R2)) && S.overlay == Overlay::None) {
++        overview_open();
++        return;
++    }
+     if ((in.pressed & shell::BTN_CLICK) && S.overlay == Overlay::None && pip_hit(in.x, in.y)) {
+         const int i = pip_index();
+         S.pip_id = 0;
+@@ -6010,7 +6414,12 @@ void handle_input(const shell::Input &in, float dt)
+ 
+     // the menus and lists take the controller (and the keyboard's arrows, Enter and Esc) while open
+     if (S.overlay != Overlay::None) {
++        S.square_at = 0;
+         const ListKey lkey = list_key(keys);
++        if (S.overlay == Overlay::Overview) {
++            overview_input(in, keys, lkey);
++            return;
++        }
+         const bool up = (in.repeat & shell::BTN_UP) || lkey == LIST_UP;
+         const bool down = (in.repeat & shell::BTN_DOWN) || lkey == LIST_DOWN;
+         const bool close = (in.pressed & (shell::BTN_BACK | shell::BTN_START)) || lkey == LIST_CLOSE;
+@@ -6221,9 +6630,24 @@ void handle_input(const shell::Input &in, float dt)
+         S.middle_down = true;
+         page_pointer(WPE_EVENT_POINTER_DOWN, in.x, in.y, 2);
+     }
+-    if ((in.pressed & shell::BTN_MENU) && !(in.held & shell::BTN_MOUSE_RIGHT) && over_page) {   // Square: middle click
+-        page_pointer(WPE_EVENT_POINTER_DOWN, in.x, in.y, 2);
+-        page_pointer(WPE_EVENT_POINTER_UP, in.x, in.y, 2);
++    // Square: full screen on and off, as in the PS4's browser; held half a second, a middle click (a link in a
++    // new tab)
++    if ((in.pressed & shell::BTN_MENU) && !(in.held & shell::BTN_MOUSE_RIGHT))
++        S.square_at = wisp_seconds();
++    if (S.square_at > 0) {
++        if (!(in.held & shell::BTN_MENU)) {
++            S.square_at = 0;
++            if (S.page_fullscreen_view)
++                leave_page_fullscreen();
++            else
++                set_fullscreen(!S.fullscreen);
++        } else if (wisp_seconds() - S.square_at >= 0.5) {
++            S.square_at = 0;
++            if (over_page) {
++                page_pointer(WPE_EVENT_POINTER_DOWN, in.x, in.y, 2);
++                page_pointer(WPE_EVENT_POINTER_UP, in.x, in.y, 2);
++            }
++        }
+     }
+     if ((in.pressed & shell::BTN_MOUSE_BACK) && tab && webkit_web_view_can_go_back(tab->view))
+         webkit_web_view_go_back(tab->view);
+@@ -6304,6 +6728,7 @@ gboolean frame(gpointer)
+     gamepad_frame();
+     webgpu_test_check();
+     handle_input(in, dt);
++    overview_tick(dt);
+     hung_page_check();
+     sleep_check();
+     meter_update();
+@@ -6311,7 +6736,7 @@ gboolean frame(gpointer)
+         refresh_ext_buttons();
+     Tab *tab = active_tab();
+     Frame frame;
+-    if (tab && platform_frame(tab->wpe, frame) && frame.serial != S.shown_serial)
++    if (tab && S.overlay != Overlay::Overview && platform_frame(tab->wpe, frame) && frame.serial != S.shown_serial)
+         S.dirty = true;
+     if (S.popup_wpe)
+         S.dirty = true;   // (popups are small: redrawn every frame while open)
+@@ -6392,6 +6817,8 @@ GSourceFuncs frame_source_funcs = { frame_prepare, frame_check, frame_dispatch,
+ // a new frame of the page, a pointer shape: compose soon
+ void request_redraw()
+ {
++    if (S.overlay == Overlay::Overview)   // (the page is under the cards: overview_tick looks at it now and then)
++        return;
+     S.dirty = true;
+     if (S.vsync)
+         S.compose_soon = true;
+@@ -6894,10 +7321,14 @@ void browser_run()
+     }
+     setup_webkit();
+     // (v1.01) the last run's tabs again (Settings > General > Open the last tabs again), else the home page
+-    const std::string restore = wisp_setting("restore_tabs", "crash");
++    const std::string restore = wisp_setting("restore_tabs", "always");
+     const bool want_restore = restore == "always" || (restore == "crash" && (last_run == "running" || last_run == "restart"));
+     if (!want_restore || !restore_session())
+         new_tab(wisp_setting("home", HOME_DEFAULT), nullptr, true);
++    // (WebApp) the start: the tabs as cards (settings: start_with_tabs=0, the page at once)
++    cards_sweep();
++    if (wisp_setting_int("start_with_tabs", 1))
++        overview_open();
+ 
+     S.loop = g_main_loop_new(nullptr, FALSE);
+     // frames after the TV's vblank (no waiting for flips on the main loop, which also carries WebKit's
+diff --git a/app/src/ui/overview.cpp b/app/src/ui/overview.cpp
+new file mode 100644
+index 0000000..d5f3bfd
+--- /dev/null
++++ b/app/src/ui/overview.cpp
+@@ -0,0 +1,415 @@
++// PS4 WebApp: the tabs as cards (overview.h)
++#include "overview.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <dirent.h>
++#include <unistd.h>
++
++namespace wisp::overview {
++
++using ps4ui::Canvas;
++using ps4ui::Color;
++using ps4ui::Image;
++using ps4ui::rgb;
++using ps4ui::Weight;
++
++namespace {
++
++constexpr int W = 1920;
++constexpr int RADIUS = 14, SMALL_RADIUS = 8;
++constexpr float MIDDLE_X = W / 2.f, MIDDLE_Y = 390.f;
++constexpr float SIDE_SCALE = 0.66f;     // the cards beside the middle one
++constexpr float SIDE_GAP = 44.f;
++constexpr int SMALL_Y = 800, SMALL_GAP = 18, SMALL_SHOWN = 9;
++constexpr int HINTS_Y = 1010;
++
++const Color TOP = rgb(0x12305e), BOTTOM = rgb(0x060d1c);
++const Color TEXT = rgb(0xf1f5fb), DIM = rgb(0xa3b3cc), ACCENT = rgb(0x7fb2ff);
++const Color PANEL = rgb(0x1b2b47), SHADE = rgb(0x060d1c);
++
++struct Words {
++    const char *tabs, *new_tab, *flip, *open, *fullscreen, *address, *back, *close;
++};
++constexpr Words ENGLISH = { "Tabs", "New tab", "Switch", "Open", "Full screen", "Address", "Back", "Hold: close" };
++constexpr Words RUSSIAN = { "Вкладки", "Новая вкладка", "Листать", "Открыть", "На весь экран", "Адрес", "Назад",
++    "Удерживать: закрыть" };
++
++const Words &words(const View &view) { return view.russian ? RUSSIAN : ENGLISH; }
++
++// how far a card is from the middle -> its size and its place
++float scale_at(float d) { return 1.f + (SIDE_SCALE - 1.f) * std::min(std::fabs(d), 1.f); }
++float x_at(float d)
++{
++    const float t = std::fabs(d);
++    const float first = CARD_W / 2.f + SIDE_GAP + CARD_W * SIDE_SCALE / 2;
++    const float next = CARD_W * SIDE_SCALE + SIDE_GAP;
++    const float x = t <= 1 ? first * t : first + next * (t - 1);
++    return MIDDLE_X + (d < 0 ? -x : x);
++}
++
++int card_count(const View &view) { return static_cast<int>(view.cards.size()) + 1; }
++
++// the row of small pictures: the first one in it, and its left edge
++struct Row {
++    int first = 0, shown = 0, x = 0;
++};
++Row small_row(const View &view)
++{
++    Row row;
++    const int n = card_count(view);
++    row.shown = std::min(n, SMALL_SHOWN);
++    row.first = std::clamp(view.selected - SMALL_SHOWN / 2, 0, n - row.shown);
++    row.x = (W - row.shown * SMALL_W - (row.shown - 1) * SMALL_GAP) / 2;
++    return row;
++}
++
++// Corners rounded and the colours multiplied by the alpha, as Canvas::blit takes them
++void round_corners(Image &image, int radius)
++{
++    for (int y = 0; y < radius; y++) {
++        for (int x = 0; x < radius; x++) {
++            const float dx = radius - x - 0.5f, dy = radius - y - 0.5f;
++            const float cover = std::clamp(radius - std::sqrt(dx * dx + dy * dy) + 0.5f, 0.f, 1.f);
++            if (cover >= 1)
++                continue;
++            const auto fade = [&](int px, int py) {
++                uint32_t &p = image.pixels[static_cast<size_t>(py) * image.width + px];
++                uint32_t out = 0;
++                for (int c = 0; c < 32; c += 8)
++                    out |= static_cast<uint32_t>(((p >> c) & 0xff) * cover + 0.5f) << c;
++                p = out;
++            };
++            fade(x, y);
++            fade(image.width - 1 - x, y);
++            fade(x, image.height - 1 - y);
++            fade(image.width - 1 - x, image.height - 1 - y);
++        }
++    }
++}
++
++int radius_for(int width) { return width >= CARD_W ? RADIUS : SMALL_RADIUS; }
++
++// the first letter of name, upper case (Latin and Cyrillic)
++std::string first_letter(const std::string &name)
++{
++    if (name.empty())
++        return "?";
++    const unsigned char c = name[0];
++    if (c < 0x80)
++        return std::string(1, static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c));
++    std::string letter = name.substr(0, c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2);
++    if (letter.size() == 2) {
++        unsigned code = ((c & 0x1f) << 6) | (static_cast<unsigned char>(letter[1]) & 0x3f);
++        if (code >= 0x430 && code <= 0x44f)
++            code -= 0x20;
++        else if (code == 0x451)
++            code = 0x401;
++        letter[0] = static_cast<char>(0xc0 | (code >> 6));
++        letter[1] = static_cast<char>(0x80 | (code & 0x3f));
++    }
++    return letter;
++}
++
++Color card_colour(const std::string &name)
++{
++    static constexpr uint32_t COLOURS[] = { 0x27508f, 0x2b6a6c, 0x5a4590, 0x8a4560, 0x7a5a2c, 0x3c6b3f };
++    uint32_t hash = 2166136261u;
++    for (const char c : name)
++        hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
++    return rgb(COLOURS[hash % std::size(COLOURS)]);
++}
++
++void draw_plus(Canvas &c, float cx, float cy, float arm, float thickness, Color col)
++{
++    c.line(cx - arm, cy, cx + arm, cy, thickness, col);
++    c.line(cx, cy - arm, cx, cy + arm, thickness, col);
++}
++
++void draw_card(Canvas &c, const View &view, int index)
++{
++    const float d = index - view.position;
++    const float scale = scale_at(d), cx = x_at(d);
++    const float w = CARD_W * scale, h = CARD_H * scale;
++    if (cx + w / 2 < 0 || cx - w / 2 >= W)
++        return;
++    const int x = static_cast<int>(std::lround(cx - w / 2)), y = static_cast<int>(std::lround(MIDDLE_Y - h / 2));
++    const int iw = static_cast<int>(std::lround(w)), ih = static_cast<int>(std::lround(h));
++    const float near = 1.f - std::min(std::fabs(d), 1.f);   // 1 in the middle, 0 beside it
++    const int radius = static_cast<int>(RADIUS * scale);
++    if (near > 0) {
++        Color edge = ACCENT;
++        edge.a = static_cast<uint8_t>(255 * near);
++        c.fill_round_rect(x - 5, y - 5, iw + 10, ih + 10, radius + 5, edge);
++    }
++    if (index == static_cast<int>(view.cards.size())) {
++        c.fill_round_rect(x, y, iw, ih, radius, PANEL);
++        draw_plus(c, cx, MIDDLE_Y, 46 * scale, 9 * scale, TEXT);
++    } else {
++        const Card &card = view.cards[index];
++        if (card.large) {
++            c.blit_scaled(*card.large, cx, MIDDLE_Y, scale);
++        } else {
++            c.fill_round_rect(x, y, iw, ih, radius, PANEL);
++            if (card.small)
++                c.blit_scaled(*card.small, cx, MIDDLE_Y, w / card.small->width);
++        }
++        if (card.progress >= 0) {
++            const int bar = static_cast<int>((iw - 2 * radius) * std::clamp(card.progress, 0.02, 1.0));
++            c.fill_rect(x + radius, y + ih - 8, iw - 2 * radius, 5, rgb(0x000000, 110));
++            c.fill_rect(x + radius, y + ih - 8, bar, 5, ACCENT);
++        }
++    }
++    if (near < 1) {   // the cards beside the middle one are darker
++        Color shade = SHADE;
++        shade.a = static_cast<uint8_t>(120 * (1 - near));
++        c.fill_round_rect(x, y, iw, ih, radius, shade);
++    }
++}
++
++// The text in the middle, cut to max_width (Canvas::text cuts, text_centered doesn't)
++void text_middle(Canvas &c, int y, const std::string &text, int px, Color col, Weight weight, int max_width)
++{
++    const int width = std::min(c.text_width(text, px, weight), max_width);
++    c.text((W - width) / 2, y, text, px, col, weight, max_width);
++}
++
++void draw_hints(Canvas &c, const View &view)
++{
++    const Words &t = words(view);
++    const bool tab = view.selected < static_cast<int>(view.cards.size());
++    constexpr int PX = 24, ICON = 17, AFTER = 12, GAP = 46;
++    struct Hint {
++        int icon;   // 0 L2 R2, 1 Cross, 2 Square, 3 Triangle, 4 Circle, 5 Circle held
++        const char *text;
++    };
++    std::vector<Hint> hints = { { 0, t.flip }, { 1, t.open } };
++    if (tab)
++        hints.push_back({ 2, t.fullscreen });
++    hints.push_back({ 3, t.address });
++    if (!view.cards.empty())
++        hints.push_back({ 4, t.back });
++    if (tab)
++        hints.push_back({ 5, t.close });
++    constexpr int KEY_W = 46, KEYS_W = 2 * KEY_W + 8;
++    const auto icon_width = [&](int icon) { return icon == 0 ? KEYS_W : 2 * ICON; };
++    int width = -GAP;
++    for (const Hint &hint : hints)
++        width += icon_width(hint.icon) + AFTER + c.text_width(hint.text, PX) + GAP;
++    int x = (W - width) / 2;
++    for (const Hint &hint : hints) {
++        const float cx = x + ICON, cy = HINTS_Y;
++        if (hint.icon == 0) {
++            for (int k = 0; k < 2; k++) {
++                const int kx = x + k * (KEY_W + 8);
++                c.fill_round_rect(kx, HINTS_Y - 17, KEY_W, 34, 9, rgb(0xdfe7f3));
++                c.text_centered(kx + KEY_W / 2, HINTS_Y + 8, k ? "R2" : "L2", 22, rgb(0x14233d), Weight::Bold);
++            }
++        } else if (hint.icon == 1) {
++            c.cross_button(cx, cy, ICON);
++        } else if (hint.icon == 2) {
++            c.square_button(cx, cy, ICON);
++        } else if (hint.icon == 3) {
++            c.triangle_button(cx, cy, ICON);
++        } else {
++            c.circle_button(cx, cy, ICON);
++            if (hint.icon == 5 && view.close_hold > 0) {   // the hold filling up
++                const int full = 2 * ICON + AFTER + c.text_width(hint.text, PX);
++                c.fill_rect(x, HINTS_Y + 26, full, 4, rgb(0x33507f));
++                c.fill_rect(x, HINTS_Y + 26, static_cast<int>(full * std::min(view.close_hold, 1.f)), 4, ACCENT);
++            }
++        }
++        x += icon_width(hint.icon) + AFTER;
++        x += c.text(x, HINTS_Y + 9, hint.text, PX, TEXT) + GAP;
++    }
++}
++
++} // namespace
++
++void draw(Canvas &c, const View &view)
++{
++    const Words &t = words(view);
++    const int tabs = static_cast<int>(view.cards.size());
++    c.clear_gradient(TOP, BOTTOM);
++    const std::string count = std::to_string(tabs);
++    const int title_w = c.text(96, 100, t.tabs, 40, TEXT, Weight::Bold);
++    c.text(96 + title_w + 18, 100, count, 40, DIM);
++
++    // the far cards first, the middle one over them
++    std::vector<int> order;
++    for (int i = 0; i < card_count(view); i++)
++        if (std::fabs(i - view.position) < 3)
++            order.push_back(i);
++    std::sort(order.begin(), order.end(), [&](int a, int b) { return std::fabs(a - view.position) > std::fabs(b - view.position); });
++    for (const int i : order)
++        draw_card(c, view, i);
++
++    // the chosen one's name and address
++    if (view.selected < tabs) {
++        const Card &card = view.cards[view.selected];
++        text_middle(c, 682, card.title, 32, TEXT, Weight::Bold, 1300);
++        text_middle(c, 724, card.note.empty() ? card.address : card.address.empty() ? card.note : card.address + "   •   " + card.note, 22,
++            DIM, Weight::Regular, 1300);
++    } else {
++        text_middle(c, 682, t.new_tab, 32, TEXT, Weight::Bold, 1300);
++    }
++
++    // every tab, small
++    const Row row = small_row(view);
++    for (int k = 0; k < row.shown; k++) {
++        const int i = row.first + k, x = row.x + k * (SMALL_W + SMALL_GAP);
++        if (i == view.selected)
++            c.fill_round_rect(x - 4, SMALL_Y - 4, SMALL_W + 8, SMALL_H + 8, SMALL_RADIUS + 4, ACCENT);
++        if (i < tabs && view.cards[i].small) {
++            c.blit(*view.cards[i].small, x, SMALL_Y);
++        } else {
++            c.fill_round_rect(x, SMALL_Y, SMALL_W, SMALL_H, SMALL_RADIUS, PANEL);
++            if (i == tabs)
++                draw_plus(c, x + SMALL_W / 2.f, SMALL_Y + SMALL_H / 2.f, 13, 4, TEXT);
++        }
++        if (i != view.selected)
++            c.fill_round_rect(x, SMALL_Y, SMALL_W, SMALL_H, SMALL_RADIUS, rgb(0x060d1c, 90));
++    }
++    // (more tabs than fit: an arrow on that side)
++    const float ay = SMALL_Y + SMALL_H / 2.f;
++    if (row.first > 0) {
++        c.line(row.x - 28, ay - 12, row.x - 40, ay, 4, DIM);
++        c.line(row.x - 40, ay, row.x - 28, ay + 12, 4, DIM);
++    }
++    if (row.first + row.shown < card_count(view)) {
++        const int right = W - row.x;
++        c.line(right + 28, ay - 12, right + 40, ay, 4, DIM);
++        c.line(right + 40, ay, right + 28, ay + 12, 4, DIM);
++    }
++    draw_hints(c, view);
++}
++
++Target target_at(const View &view, float x, float y)
++{
++    const int tabs = static_cast<int>(view.cards.size());
++    const auto named = [&](Hit hit, int i) { return Target{ i == tabs ? Hit::NewTab : hit, i }; };
++    const Row row = small_row(view);
++    if (y >= SMALL_Y && y < SMALL_Y + SMALL_H && x >= row.x) {
++        const int k = static_cast<int>(x - row.x) / (SMALL_W + SMALL_GAP);
++        if (k < row.shown && x - row.x - k * (SMALL_W + SMALL_GAP) < SMALL_W)
++            return named(Hit::Small, row.first + k);
++        return {};
++    }
++    // the middle card is over the others
++    int best = -1;
++    for (int i = 0; i < card_count(view); i++) {
++        const float d = i - view.position, scale = scale_at(d);
++        if (std::fabs(x - x_at(d)) > CARD_W * scale / 2 || std::fabs(y - MIDDLE_Y) > CARD_H * scale / 2)
++            continue;
++        if (best < 0 || std::fabs(d) < std::fabs(best - view.position))
++            best = i;
++    }
++    return best < 0 ? Target{} : named(Hit::Card, best);
++}
++
++Picture picture_of_frame(const uint8_t *bgra, int frame_width, int frame_height, int stride, int width, int height)
++{
++    if (!bgra || frame_width < width || frame_height <= 0)
++        return nullptr;
++    auto out = std::make_shared<Image>();
++    out->width = width;
++    out->height = height;
++    out->pixels.resize(static_cast<size_t>(width) * height);
++    // the top of the page in the card's shape; a shorter page leaves white below, as the browser does
++    const int rows = static_cast<int>(static_cast<int64_t>(frame_width) * height / width);
++    ps4ui::parallel_rows(0, height, static_cast<size_t>(frame_width) * std::min(rows, frame_height), [&](int a, int b) {
++        for (int y = a; y < b; y++) {
++            const int y0 = y * rows / height, y1 = std::min(std::max(y0 + 1, (y + 1) * rows / height), frame_height);
++            uint32_t *dst = &out->pixels[static_cast<size_t>(y) * width];
++            for (int x = 0; x < width; x++) {
++                const int x0 = x * frame_width / width, x1 = std::max(x0 + 1, (x + 1) * frame_width / width);
++                uint32_t red = 0, green = 0, blue = 0, n = 0;
++                for (int sy = y0; sy < y1; sy++) {
++                    const uint8_t *p = bgra + static_cast<size_t>(sy) * stride + static_cast<size_t>(x0) * 4;
++                    for (int sx = x0; sx < x1; sx++, p += 4, n++)
++                        blue += p[0], green += p[1], red += p[2];
++                }
++                dst[x] = n ? 0xff000000u | (blue / n) << 16 | (green / n) << 8 | (red / n) : 0xffffffffu;
++            }
++        }
++    });
++    round_corners(*out, radius_for(width));
++    return out;
++}
++
++Picture plain_picture(const std::string &name, int width, int height)
++{
++    Canvas c(width, height);
++    const Color colour = card_colour(name);
++    c.clear_gradient(colour, Color{ static_cast<uint8_t>(colour.r / 2), static_cast<uint8_t>(colour.g / 2), static_cast<uint8_t>(colour.b / 2) });
++    const bool large = width >= CARD_W;
++    const int px = large ? 150 : 44;
++    c.text_centered(width / 2, large ? height / 2 + 30 : height / 2 + 16, first_letter(name), px, TEXT, Weight::Bold);
++    if (large) {
++        const int text_w = std::min(c.text_width(name, 30), width - 120);
++        c.text((width - text_w) / 2, height / 2 + 110, name, 30, rgb(0xd5dfee), Weight::Regular, width - 120);
++    }
++    auto out = std::make_shared<Image>(c.snapshot());
++    for (uint32_t &p : out->pixels)
++        p |= 0xff000000u;
++    round_corners(*out, radius_for(width));
++    return out;
++}
++
++bool save_picture(const std::string &path, const Image &picture)
++{
++    const std::string temp = path + ".new";
++    FILE *f = fopen(temp.c_str(), "wb");
++    if (!f)
++        return false;
++    const int32_t header[3] = { 0x31434157, picture.width, picture.height };   // "WAC1"
++    bool written = fwrite(header, sizeof header, 1, f) == 1
++        && fwrite(picture.pixels.data(), 4, picture.pixels.size(), f) == picture.pixels.size();
++    written = fclose(f) == 0 && written;
++    if (written && rename(temp.c_str(), path.c_str()) == 0)
++        return true;
++    remove(temp.c_str());
++    return false;
++}
++
++Picture load_picture(const std::string &path, int width, int height)
++{
++    FILE *f = fopen(path.c_str(), "rb");
++    if (!f)
++        return nullptr;
++    int32_t header[3] = {};
++    auto out = std::make_shared<Image>();
++    bool read = fread(header, sizeof header, 1, f) == 1 && header[0] == 0x31434157 && header[1] == width && header[2] == height;
++    if (read) {
++        out->width = width;
++        out->height = height;
++        out->pixels.resize(static_cast<size_t>(width) * height);
++        read = fread(out->pixels.data(), 4, out->pixels.size(), f) == out->pixels.size();
++    }
++    fclose(f);
++    return read ? out : nullptr;
++}
++
++Picture small_picture(const Image &large)
++{
++    auto out = std::make_shared<Image>(ps4ui::shrink_image(large, SMALL_W, SMALL_H));
++    return out->empty() ? nullptr : out;
++}
++
++void remove_pictures(const std::string &folder, const std::vector<std::string> &keep)
++{
++    std::vector<std::string> gone;
++    if (DIR *dir = opendir(folder.c_str())) {
++        while (const dirent *entry = readdir(dir)) {
++            const std::string path = folder + "/" + entry->d_name;
++            if (entry->d_name[0] != '.' && std::find(keep.begin(), keep.end(), path) == keep.end())
++                gone.push_back(path);
++        }
++        closedir(dir);
++    }
++    for (const std::string &path : gone)
++        unlink(path.c_str());
++}
++
++} // namespace wisp::overview
+diff --git a/app/src/ui/overview.h b/app/src/ui/overview.h
+new file mode 100644
+index 0000000..41177ea
+--- /dev/null
++++ b/app/src/ui/overview.h
+@@ -0,0 +1,61 @@
++// PS4 WebApp: the tabs as cards, as in the PS4's own browser. The tab chosen is in the middle with its
++// neighbours beside it, every tab is in a row of small pictures below, and the last card opens a new tab.
++//
++// This file only draws and hit-tests (browser.cpp has the tabs, the pictures' files and the controller),
++// and knows nothing of WebKit: tests/overview draws it on a PC.
++#pragma once
++
++#include "shell/ps4_canvas.h"
++
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace wisp::overview {
++
++using Picture = std::shared_ptr<const ps4ui::Image>;   // premultiplied, its corners round
++
++constexpr int CARD_W = 880, CARD_H = 446;     // the card in the middle (the page area's shape: 1920x972)
++constexpr int SMALL_W = 176, SMALL_H = 90;    // its picture in the row below
++
++struct Card {
++    std::string title, address;
++    std::string note;             // "playing sound", ... (empty: none)
++    Picture large, small;         // large may be missing for a moment: the small one is drawn in its place
++    double progress = -1;         // loading: 0 to 1 (-1: not loading)
++};
++
++struct View {
++    std::vector<Card> cards;      // the open tabs; the new-tab card comes after them by itself
++    int selected = 0;             // cards.size(): the new-tab card
++    float position = 0;           // the card in the middle now, between two while they slide
++    bool russian = false;
++    float close_hold = 0;         // Circle held, 0 to 1 (at 1 the tab closes)
++};
++
++enum class Hit { None, Card, Small, NewTab };
++struct Target {
++    Hit hit = Hit::None;
++    int index = -1;
++};
++
++void draw(ps4ui::Canvas &canvas, const View &view);
++// What is under the pointer
++Target target_at(const View &view, float x, float y);
++
++// A page's frame (BGRA rows of stride bytes) as a picture of width x height with round corners: its top part
++// in the card's shape
++Picture picture_of_frame(const uint8_t *bgra, int frame_width, int frame_height, int stride, int width, int height);
++// For a tab with nothing to show yet (or Files, Downloads, the player): its first letter and its name
++Picture plain_picture(const std::string &name, int width, int height);
++
++// A picture in a file of its own, so that a tab has one after the app starts again
++bool save_picture(const std::string &path, const ps4ui::Image &picture);
++Picture load_picture(const std::string &path, int width, int height);
++// The small picture of a large one
++Picture small_picture(const ps4ui::Image &large);
++// Deletes the pictures in folder, but not those in keep (full paths)
++void remove_pictures(const std::string &folder, const std::vector<std::string> &keep = {});
++
++} // namespace wisp::overview
+diff --git a/app/src/ui/pages.cpp b/app/src/ui/pages.cpp
+index 0fec52b..f9c262c 100644
+--- a/app/src/ui/pages.cpp
++++ b/app/src/ui/pages.cpp
+@@ -6,6 +6,7 @@
+ // to pages loaded from then on, or after a restart.
+ #include "pages.h"
+ #include "logins.h"
++#include "overview.h"
+ 
+ #include "../common/wisp.h"
+ 
+@@ -242,7 +243,7 @@ const std::vector<Entry> &entries()
+         {"General", "newtab_page", "New tabs show your sites", "Bookmarks and the sites you visit most, as tiles, with a search box. Off: the home page",
+          Kind::Toggle, "1", {}, Applies::Now},
+         {"General", "restore_tabs", "Open the last tabs again", "At the start, the tabs that were open when OrbisWeb last closed",
+-         Kind::Choice, "crash", {{"crash", "After a crash or a restart"}, {"always", "Always"}, {"never", "Never"}}, Applies::Now},
++         Kind::Choice, "always", {{"crash", "After a crash or a restart"}, {"always", "Always"}, {"never", "Never"}}, Applies::Now},
+ 
+         {"Privacy", "cookies", "Cookies", "What cookies sites may keep (the Cookies page lists them)", Kind::Choice, "no_third_party",
+          {{"always", "Allow all"}, {"no_third_party", "Block third-party"}, {"never", "Block all"}}, Applies::Now},
+@@ -1326,6 +1327,7 @@ bool serve(WebKitURISchemeRequest *request, const std::string &page, const std::
+             history.clear();
+             save_history_now();
+             webkit_website_data_manager_clear(data_manager(), WEBKIT_WEBSITE_DATA_ALL, 0, nullptr, nullptr, nullptr);
++            overview::remove_pictures(WISP_DATA "/run/cards");   // (the tabs' pictures)
+             wisp_log("pages: browsing data cleared (history, cookies, site data, cache)");
+             notice = notice_html("The history, cookies, site data and the cache are cleared.");
+         }
+diff --git a/app/src/ui/shell/input.cpp b/app/src/ui/shell/input.cpp
+index 547f6eb..919960c 100644
+--- a/app/src/ui/shell/input.cpp
++++ b/app/src/ui/shell/input.cpp
+@@ -186,7 +186,9 @@ const Input &input_poll(float dt) {
+     } else if (pad_read) {
+         state.pad = true;
+         const uint32_t b = data.buttons;
+-        if (b & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_R2)) held |= BTN_CLICK;
++        if (b & ORBIS_PAD_BUTTON_CROSS) held |= BTN_CLICK;
++        if (b & ORBIS_PAD_BUTTON_L2) held |= BTN_L2;
++        if (b & ORBIS_PAD_BUTTON_R2) held |= BTN_R2;
+         if (b & ORBIS_PAD_BUTTON_SQUARE) held |= BTN_MENU;
+         if (b & ORBIS_PAD_BUTTON_CIRCLE) held |= BTN_BACK;
+         if (b & ORBIS_PAD_BUTTON_OPTIONS) held |= BTN_START;
+@@ -303,8 +305,8 @@ const Input &input_poll(float dt) {
+ 
+     state.pressed = held & ~state.held;
+     state.released = state.held & ~held;
+-    // the D-pad again while it's held: 0.4 s, then 12 a second
+-    constexpr uint32_t REPEATS = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT;
++    // the D-pad and the triggers again while they're held: 0.4 s, then 12 a second
++    constexpr uint32_t REPEATS = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_L2 | BTN_R2;
+     state.repeat = state.pressed & REPEATS;
+     if (held & REPEATS) {
+         if (state.pressed & REPEATS)
+diff --git a/app/src/ui/shell/input.h b/app/src/ui/shell/input.h
+index a63c677..569c7d3 100644
+--- a/app/src/ui/shell/input.h
++++ b/app/src/ui/shell/input.h
+@@ -7,7 +7,7 @@
+ namespace shell {
+ 
+ enum Button : uint32_t {
+-    BTN_CLICK = 1 << 0,    // left button: Cross, R2, mouse left
++    BTN_CLICK = 1 << 0,    // left button: Cross, mouse left
+     BTN_MENU = 1 << 1,     // right button: Square, mouse right
+     BTN_BACK = 1 << 2,     // Circle: close a menu, go up a folder
+     BTN_START = 1 << 3,    // OPTIONS: the Start menu
+@@ -26,6 +26,9 @@ enum Button : uint32_t {
+     // (OrbisWeb v1.01) the sticks' buttons: L3 the tab list, R3 the zoom back to 100%
+     BTN_L3 = 1 << 15,
+     BTN_R3 = 1 << 16,
++    // (WebApp) the triggers: the tabs as cards, the one before and the one after
++    BTN_L2 = 1 << 17,
++    BTN_R2 = 1 << 18,
+ };
+ 
+ struct Input {
+@@ -34,7 +37,7 @@ struct Input {
+     uint32_t held = 0;          // Button bits held now
+     uint32_t pressed = 0;       // pressed since the last poll
+     uint32_t released = 0;      // released since the last poll
+-    uint32_t repeat = 0;        // D-pad and the pressed keys again while held (lists)
++    uint32_t repeat = 0;        // D-pad, L2, R2 and the pressed keys again while held (lists)
+     float scroll = 0;           // lines (positive: down), from the right stick and the wheel
+     float scroll_x = 0;         // columns (positive: right), from the wheel's tilt
+     bool mouse = false;         // a mouse is connected (the pointer follows it)
+diff --git a/tests/overview/overview_test.cpp b/tests/overview/overview_test.cpp
+new file mode 100644
+index 0000000..3efd2a8
+--- /dev/null
++++ b/tests/overview/overview_test.cpp
+@@ -0,0 +1,141 @@
++// PS4 WebApp: draws the tab cards (app/src/ui/overview.cpp) on a PC and checks what is under the pointer.
++//   tests/overview/run.sh [output folder] [page pictures: 1920-wide .ppm files]
++#include "../../app/src/ui/overview.h"
++
++#include <cstdio>
++#include <cstring>
++#include <fstream>
++#include <unistd.h>
++
++using namespace wisp::overview;
++using ps4ui::Canvas;
++
++extern "C" void ps4_boot_trace(const char *) {}
++
++static int g_failed = 0;
++#define CHECK(what) do { if (!(what)) { std::printf("FAILED line %d: %s\n", __LINE__, #what); g_failed++; } } while (0)
++
++static void write_ppm(const std::string &path, const Canvas &c)
++{
++    FILE *f = fopen(path.c_str(), "wb");
++    if (!f)
++        return;
++    std::fprintf(f, "P6\n%d %d\n255\n", c.width(), c.height());
++    for (int i = 0; i < c.width() * c.height(); i++)
++        fwrite(&c.data()[i], 3, 1, f);
++    fclose(f);
++}
++
++struct Page {
++    std::vector<uint8_t> bgra;
++    int width = 0, height = 0;
++};
++
++static Page read_ppm(const char *path)
++{
++    Page page;
++    std::ifstream in(path, std::ios::binary);
++    std::string magic;
++    int depth = 0;
++    in >> magic >> page.width >> page.height >> depth;
++    in.get();
++    if (magic != "P6" || depth != 255)
++        return {};
++    std::vector<uint8_t> rgb(static_cast<size_t>(page.width) * page.height * 3);
++    in.read(reinterpret_cast<char *>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
++    page.bgra.resize(static_cast<size_t>(page.width) * page.height * 4, 255);
++    for (size_t i = 0; i < rgb.size() / 3; i++)
++        for (int c = 0; c < 3; c++)
++            page.bgra[i * 4 + c] = rgb[i * 3 + 2 - c];
++    return page;
++}
++
++int main(int argc, char **argv)
++{
++    const std::string out = argc > 1 ? argv[1] : ".";
++    CHECK(ps4ui::fonts_loaded());
++    const char *const names[][2] = { { "Google", "google.com" }, { "YouTube", "youtube.com" },
++        { "Википедия — свободная энциклопедия", "ru.wikipedia.org" }, { "Новости", "news.example" }, { "Files", "" } };
++    View view;
++    view.russian = true;
++    for (int i = 0; i < 5; i++) {
++        Card card;
++        card.title = names[i][0];
++        card.address = names[i][1];
++        if (argc > 2 + i) {
++            const Page page = read_ppm(argv[2 + i]);
++            CHECK(!page.bgra.empty());
++            card.large = picture_of_frame(page.bgra.data(), page.width, page.height, page.width * 4, CARD_W, CARD_H);
++            card.small = picture_of_frame(page.bgra.data(), page.width, page.height, page.width * 4, SMALL_W, SMALL_H);
++            CHECK(card.large && card.small);
++        } else {
++            card.large = plain_picture(card.title, CARD_W, CARD_H);
++            card.small = plain_picture(card.title, SMALL_W, SMALL_H);
++        }
++        view.cards.push_back(card);
++    }
++    Canvas c(1920, 1080);
++    const auto shot = [&](const char *name) {
++        draw(c, view);
++        write_ppm(out + "/" + name + ".ppm", c);
++    };
++    view.selected = 1, view.position = 1;
++    view.cards[1].note = "играет звук";
++    shot("middle");
++    CHECK(target_at(view, 960, 390).hit == Hit::Card && target_at(view, 960, 390).index == 1);
++    CHECK(target_at(view, 1600, 390).index == 2 && target_at(view, 300, 390).index == 0);
++    CHECK(target_at(view, 960, 760).hit == Hit::None);
++    view.selected = 2, view.position = 1.5f, view.cards[2].progress = 0.4;
++    shot("sliding");
++    view.selected = 5, view.position = 5;
++    shot("new-tab");
++    CHECK(target_at(view, 960, 390).hit == Hit::NewTab);
++    view.selected = 0, view.position = 0, view.close_hold = 0.6f, view.russian = false;
++    shot("first");
++    // the row of small pictures: six cards, 176 wide, 18 apart
++    const int left = (1920 - 6 * 176 - 5 * 18) / 2;
++    for (int i = 0; i < 6; i++) {
++        const Target t = target_at(view, left + i * 194 + 88.f, 845);
++        CHECK(t.index == i && t.hit == (i == 5 ? Hit::NewTab : Hit::Small));
++    }
++    CHECK(target_at(view, left + 185.f, 845).hit == Hit::None);   // (between two)
++    // no tabs, and more than the row holds
++    View none;
++    draw(c, none);
++    CHECK(target_at(none, 960, 390).hit == Hit::NewTab);
++    View many = view;
++    many.close_hold = 0;
++    for (int i = 0; i < 25; i++)
++        many.cards.push_back(view.cards[i % 5]);
++    for (int i = 0; i <= 30; i++) {
++        many.selected = i, many.position = static_cast<float>(i);
++        draw(c, many);
++        CHECK(target_at(many, 960, 390).index == i);
++    }
++    many.selected = 14, many.position = 14;
++    draw(c, many);
++    write_ppm(out + "/many.ppm", c);
++    // a page shorter and taller than the card's shape, one too small, and a picture kept in a file
++    std::vector<uint8_t> frame(1920 * 1080 * 4, 0);
++    for (size_t i = 0; i < frame.size(); i += 4)
++        frame[i] = 10, frame[i + 1] = 20, frame[i + 2] = 30, frame[i + 3] = 255;
++    const Picture tall = picture_of_frame(frame.data(), 1920, 1080, 1920 * 4, CARD_W, CARD_H);
++    CHECK(tall && tall->pixels[CARD_W * 200 + 400] == 0xff0a141eu);
++    CHECK(tall && tall->pixels[0] == 0);   // (a corner)
++    const Picture low = picture_of_frame(frame.data(), 1920, 400, 1920 * 4, CARD_W, CARD_H);
++    CHECK(low && low->pixels[CARD_W * 400 + 400] == 0xffffffffu);
++    CHECK(!picture_of_frame(frame.data(), 420, 600, 420 * 4, CARD_W, CARD_H) && !picture_of_frame(nullptr, 1920, 972, 7680, CARD_W, CARD_H));
++    const std::string file = out + "/card.bin";
++    CHECK(save_picture(file, *tall));
++    const Picture back = load_picture(file, CARD_W, CARD_H);
++    CHECK(back && back->pixels == tall->pixels);
++    CHECK(!load_picture(file, SMALL_W, SMALL_H) && !load_picture(out + "/none.bin", CARD_W, CARD_H));
++    if (FILE *f = fopen(file.c_str(), "r+b")) {   // (cut short: the console lost power while it was written)
++        CHECK(ftruncate(fileno(f), 5000) == 0);
++        fclose(f);
++    }
++    CHECK(!load_picture(file, CARD_W, CARD_H));
++    remove(file.c_str());
++    std::printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);
++    return g_failed ? 1 : 0;
++}
+diff --git a/tests/overview/run.sh b/tests/overview/run.sh
+new file mode 100755
+index 0000000..fffb4dc
+--- /dev/null
++++ b/tests/overview/run.sh
+@@ -0,0 +1,19 @@
++#!/usr/bin/env bash
++# PS4 WebApp: builds and runs the tab cards' test on a PC (needs harfbuzz, ICU and fmt: libharfbuzz-dev
++# libicu-dev libfmt-dev).
++#   tests/overview/run.sh [output folder] [page pictures: 1920-wide .ppm files]
++set -euo pipefail
++HERE="$(cd "$(dirname "$0")" && pwd)"
++UI="$HERE/../../app/src/ui"
++OUT="${1:-$(mktemp -d)}"
++[ $# -gt 0 ] && shift
++B="$(mktemp -d)"
++trap 'rm -rf "$B"' EXIT
++mkdir -p "$OUT" "$B/app0/fonts"
++cp "$HERE/../../app/data/fonts/"Roboto-*.ttf "$B/app0/fonts/"
++FLAGS=(-O2 -g -Wall -Wextra -Wno-unused-parameter -I"$UI/shell" -I"$UI/shell/compat" -I"$UI/shell/third_party" -DFMT_HEADER_ONLY "-DWISP_APP0=\"$B/app0\"")
++[ "${SANITIZE:-1}" = 1 ] && FLAGS+=(-fsanitize=address,undefined)
++read -r -a PKGS <<< "$(pkg-config --cflags --libs harfbuzz icu-uc)"
++cc -O2 -w -I"$UI/shell" -c "$UI/shell/stb_impl.c" -o "$B/stb.o"
++c++ -std=c++20 "${FLAGS[@]}" "$HERE/overview_test.cpp" "$UI/overview.cpp" "$UI/shell/ps4_canvas.cpp" "$B/stb.o" "${PKGS[@]}" -lpthread -o "$B/overview_test"
++"$B/overview_test" "$OUT" "$@"
+-- 
+2.43.0
+

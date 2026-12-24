@@ -1,0 +1,82 @@
+# The browser on its own engine (engine/README.md): the libraries, WebKit for the UI process, the package.
+name: Build browser with its own engine
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [engine/**, .github/workflows/engine*.yml]
+permissions:
+  contents: read
+jobs:
+  libraries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: &tree |
+            /opt/pacbrew
+            ~/ps4kit-build
+            ~/wisp-build
+            ~/pschrome-build
+          key: engine-libs-v1-${{ github.run_id }}
+          restore-keys: engine-libs-v1-
+      - name: Already built?
+        id: have
+        run: test ! -f ~/ps4kit-build/build/.done/all || echo "all=true" >> "$GITHUB_OUTPUT"
+      - name: Tools
+        if: steps.have.outputs.all != 'true'
+        run: engine/ci/tools.sh
+      - name: Libraries
+        id: build
+        if: steps.have.outputs.all != 'true'
+        run: engine/ci/libraries.sh
+      - uses: actions/cache/save@v4
+        if: always() && steps.have.outputs.all != 'true' && steps.build.conclusion != 'skipped'
+        with:
+          path: *tree
+          key: engine-libs-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.have.outputs.all != 'true'
+        with:
+          name: libraries-logs
+          path: |
+            ~/ps4kit-build/logs
+            ~/wisp-build/logs
+          if-no-files-found: ignore
+          overwrite: true
+  webkit-1:
+    needs: libraries
+    uses: ./.github/workflows/engine-webkit.yml
+  webkit-2:
+    needs: webkit-1
+    if: needs.webkit-1.outputs.more == 'true'
+    uses: ./.github/workflows/engine-webkit.yml
+  package:
+    needs: [webkit-1, webkit-2]
+    if: always() && (needs.webkit-1.result == 'success' && needs.webkit-1.outputs.more != 'true' || needs.webkit-2.result == 'success' && needs.webkit-2.outputs.more != 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: *tree
+          key: engine-libs-v1-${{ github.run_id }}
+          restore-keys: engine-libs-v1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/webkit-ui
+          key: engine-webkit-ui-v1
+          fail-on-cache-miss: true
+      - name: Tools
+        run: engine/ci/tools.sh
+      - name: UI and package
+        run: engine/ci/app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PS4-WebApp-engine-pkg
+          path: ~/out/
+          compression-level: 0
+          if-no-files-found: error
