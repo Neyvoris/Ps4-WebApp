@@ -20,7 +20,7 @@ if [ ! -f "$S/.ps4" ]; then
     rm "$WB/src/wpewebkit-2.54.2.tar.xz"
     cd "$S"
     for p in "$HOME"/wisp/patches/webkit/*.patch; do
-        patch -p1 -s -N --no-backup-if-mismatch < "$p" || { echo "!! $(basename "$p")"; exit 1; }
+        git apply --whitespace=nowarn "$p" || { echo "!! $(basename "$p")"; exit 1; }
     done
     touch .ps4
     end

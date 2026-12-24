@@ -45,13 +45,13 @@ end
 
 say "OpenOrbis (PacBrew's packages)"
 sudo install -d -o "$USER" /opt/pacbrew
-if [ ! -f "$OPENORBIS/link.x" ]; then
+if [ ! -f "$OPENORBIS/lib/libkernel.so" ]; then
     base=https://pacman.mydedibox.fr/pacbrew/packages
     tmp="$(mktemp -d)"
     curl -fsSL --retry 5 --retry-all-errors -o "$tmp/pacbrew.db" "$base/pacbrew.db"
     mkdir "$tmp/db"; tar xf "$tmp/pacbrew.db" -C "$tmp/db"
     for p in clang-12.0.1-1 headers-0.5.2-4 musl-1.5-2 libcxx-12.0.1-1 create-fself-1.2-3 create-gp4-1.0-5 \
-             readoelf-1.0-2 pkgtools-0.2.231-5 pkg-config-1.0.0-2 vars-1.1-3; do
+             readoelf-1.0-2 orbis-lib-gen-1.3-2 pkgtools-0.2.231-5 pkg-config-1.0.0-2 vars-1.1-3; do
         desc="$tmp/db/ps4-openorbis-$p/desc"
         file="$(sed -n '/%FILENAME%/{n;p}' "$desc")"; sum="$(sed -n '/%SHA256SUM%/{n;p}' "$desc")"
         curl -fsSL --retry 5 --retry-all-errors -o "$tmp/$file" "$base/$file"
@@ -62,5 +62,7 @@ if [ ! -f "$OPENORBIS/link.x" ]; then
     done
     rm -rf "$tmp"
 fi
-ls "$OPENORBIS" "$OPENORBIS/bin" "$OPENORBIS/bin/linux" "$OPENORBIS/samples/piglet/sce_module"
+ls "$OPENORBIS" "$OPENORBIS/bin/linux" "$OPENORBIS/samples/piglet/sce_module"
+ls "$OPENORBIS/lib" | grep -v '^libSce' | tr '\n' ' '
+[ -f "$OPENORBIS/lib/libkernel.so" ]
 end
