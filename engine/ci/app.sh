@@ -21,6 +21,8 @@ headers() {  # headers <file> <folder in it>
 }
 headers fmt-11.2.0.tar.gz fmt
 headers rapidjson-24b5e7a.tar.gz rapidjson
+# libpng's CMake doesn't count the PS4 as Unix and names its library otherwise than its own .pc file does
+[ -e "$PS4_SYSROOT/lib/libpng16.a" ] || ln -s "$(basename "$(readlink -f "$PS4_SYSROOT/lib/libpng.a")")" "$PS4_SYSROOT/lib/libpng16.a"
 env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u LIBS \
     cmake -S "$WISP/app" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WISP/scripts/wisp-toolchain.cmake" \
     -DWISP_NO_POISON=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DWISP_VERSION="$APP_VER" \
