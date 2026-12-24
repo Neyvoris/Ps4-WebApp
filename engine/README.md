@@ -30,6 +30,7 @@ the last tabs are in `/data/Wisp/`, the same folder as OrbisWeb's.
 | `UPSTREAM` | the OrbisWeb commit everything starts from |
 | `patches/` | our changes to it: the tab screen, and building the UI alone |
 | `ci/` | the build: `tools.sh`, `libraries.sh`, `webkit.sh`, `app.sh`; `sources.txt` has every download |
+| `ci/local.sh` | all of it on one's own machine (Ubuntu 24.04, WSL 2 too; about 60 GB free) |
 | `CREDITS.txt` | goes into the package |
 
 ## Build

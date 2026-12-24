@@ -3,16 +3,18 @@
 source "$(dirname "$0")/common.sh"
 
 say "Packages"
+export NEEDRESTART_SUSPEND=1
+apt() { sudo -E apt-get "$@" > /tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }; }
+command -v curl > /dev/null || { apt update; apt install -y curl ca-certificates; }
 sudo install -d -m 755 /etc/apt/keyrings
 curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/llvm.asc > /dev/null
 echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VER main" \
     | sudo tee /etc/apt/sources.list.d/llvm-$CLANG_VER.list > /dev/null
-export NEEDRESTART_SUSPEND=1
-apt() { sudo -E apt-get "$@" > /tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }; }
 apt update
 apt install -y --no-install-recommends clang-$CLANG_VER lld-$CLANG_VER llvm-$CLANG_VER ninja-build gperf \
     unifdef ruby perl bison flex gettext nasm pkg-config python3-venv libglib2.0-dev-bin libglib2.0-dev ccache zstd \
-    libarchive-tools libxml2 patch autoconf automake libtool texinfo
+    libarchive-tools libxml2 patch autoconf automake libtool texinfo \
+    build-essential cmake git curl ca-certificates xz-utils bzip2 unzip file python3
 clang-$CLANG_VER --version | head -1
 cmake --version | head -1
 end
@@ -44,7 +46,7 @@ chmod +x "$HOME"/ps4-kit/{toolchain,toolchain/bin,scripts,gpu}/* "$HOME"/OrbisWe
 end
 
 say "OpenOrbis (PacBrew's packages)"
-sudo install -d -o "$USER" /opt/pacbrew
+sudo install -d -o "$(id -un)" /opt/pacbrew
 if [ ! -f "$OPENORBIS/lib/libkernel.so" ]; then
     base=https://pacman.mydedibox.fr/pacbrew/packages
     tmp="$(mktemp -d)"

@@ -23,11 +23,10 @@ ls -l "$B/wisp" "$B/wisp_eboot"
 end
 
 say "Package"
-# PkgTool.Core needs OpenSSL 1.1, which Ubuntu 24.04 no longer has
+# PkgTool.Core needs OpenSSL 1.1, which Ubuntu 24.04 no longer has: 20.04's, unpacked beside
 if [ ! -f "$HOME/openssl11/libssl.so.1.1" ]; then
-    mkdir -p "$HOME/openssl11"
-    docker run --rm buildpack-deps:bullseye tar -C /usr/lib/x86_64-linux-gnu -cf - libssl.so.1.1 libcrypto.so.1.1 \
-        | tar xf - -C "$HOME/openssl11"
+    fetch libssl1.1_1.1.1f-1ubuntu2_amd64.deb "$HOME/openssl11"
+    dpkg-deb --fsys-tarfile "$HOME"/openssl11/*.deb | tar x -C "$HOME/openssl11" --strip-components=4 --wildcards '*.so.1.1'
 fi
 export LD_LIBRARY_PATH="$HOME/openssl11${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 PKGTOOL="$OPENORBIS/bin/linux/PkgTool.Core"
