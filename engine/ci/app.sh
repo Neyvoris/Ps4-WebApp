@@ -14,6 +14,13 @@ mkdir -p "$B" "$OUT" "$WISP_LOGS"
 
 say "Compile the UI"
 tar -C "$WB" -xf "$HOME/webkit-ui/webkit-ui.tar.zst" --use-compress-program=zstd
+# the UI's two header-only libraries, which OrbisWeb expects in the kit's sysroot
+headers() {  # headers <file> <folder in it>
+    fetch "$1" "$PSB/src"
+    tar xf "$PSB/src/$1" -C "$PS4_SYSROOT/include" --strip-components=2 --wildcards "*/include/$2/*"
+}
+headers fmt-11.2.0.tar.gz fmt
+headers rapidjson-24b5e7a.tar.gz rapidjson
 env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u LIBS \
     cmake -S "$WISP/app" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WISP/scripts/wisp-toolchain.cmake" \
     -DWISP_NO_POISON=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DWISP_VERSION="$APP_VER" \

@@ -8,5 +8,5 @@ WebApp's patches: https://github.com/Neyvoris/Ps4-WebApp, folder engine/.
 
 The libraries keep their own licenses: WebKit (LGPL 2.1 and BSD), Mesa (MIT), Dawn (Apache 2.0),
 GStreamer and GLib (LGPL 2.1), FFmpeg (LGPL 2.1), aria2 (GPL 2 with the OpenSSL exception), libarchive
-(BSD), OpenSSL (Apache 2.0), ICU (Unicode License), the fonts (SIL Open Font License 1.1), and the others
+(BSD), OpenSSL (Apache 2.0), ICU (Unicode License), fmt and RapidJSON (MIT), the fonts (SIL Open Font License 1.1), and the others
 OrbisWeb's README names. The PS4 runtime is ps4-kit (MIT) on the OpenOrbis toolchain.

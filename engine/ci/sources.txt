@@ -29,3 +29,5 @@ mesa-include-26.0.8.tar.gz|https://gitlab.freedesktop.org/mesa/mesa/-/archive/me
 wpewebkit-2.54.2.tar.xz|https://wpewebkit.org/releases/wpewebkit-2.54.2.tar.xz|-
 OrbisWeb-v01.10.pkg|https://github.com/iHaiDeeZ/OrbisWeb/releases/download/v1.10/OrbisWeb-v01.10.pkg|43c5e90a4126cc5252e5ac7688aabe5ee9f7a3a64f028f541a49c3e63c029a76
 libssl1.1_1.1.1f-1ubuntu2_amd64.deb|https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb|09ee28588a1fb5613ddc6c26a992d5a76931b3cf22c022930da413a5e580599e
+fmt-11.2.0.tar.gz|https://github.com/fmtlib/fmt/archive/refs/tags/11.2.0.tar.gz|bc23066d87ab3168f27cef3e97d545fa63314f5c79df5ea444d41d56f962c6af
+rapidjson-24b5e7a.tar.gz|https://github.com/Tencent/rapidjson/archive/24b5e7a8b27f42fa16b96fc70aade9106cf7102f.tar.gz|2d2601a82d2d3b7e143a3c8d43ef616671391034bc46891a9816b79cf2d3e7a8
