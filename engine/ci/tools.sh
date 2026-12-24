@@ -7,8 +7,10 @@ sudo install -d -m 755 /etc/apt/keyrings
 curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/llvm.asc > /dev/null
 echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VER main" \
     | sudo tee /etc/apt/sources.list.d/llvm-$CLANG_VER.list > /dev/null
-sudo apt-get update -q
-sudo apt-get install -yq --no-install-recommends clang-$CLANG_VER lld-$CLANG_VER llvm-$CLANG_VER ninja-build gperf \
+export NEEDRESTART_SUSPEND=1
+apt() { sudo -E apt-get "$@" > /tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }; }
+apt update
+apt install -y --no-install-recommends clang-$CLANG_VER lld-$CLANG_VER llvm-$CLANG_VER ninja-build gperf \
     unifdef ruby perl bison flex gettext nasm pkg-config python3-venv libglib2.0-dev-bin libglib2.0-dev ccache zstd \
     libarchive-tools libxml2 patch autoconf automake libtool texinfo
 clang-$CLANG_VER --version | head -1
@@ -54,7 +56,8 @@ if [ ! -f "$OPENORBIS/link.x" ]; then
         curl -fsSL --retry 5 --retry-all-errors -o "$tmp/$file" "$base/$file"
         echo "$sum  $tmp/$file" | sha256sum -c --quiet -
         echo "$file $sum"
-        bsdtar -xf "$tmp/$file" -C / --include 'opt/*' --no-same-owner --no-same-permissions
+        bsdtar -xf "$tmp/$file" -C /opt/pacbrew --include 'opt/pacbrew/*' --strip-components 2 \
+            --no-same-owner --no-same-permissions
     done
     rm -rf "$tmp"
 fi
